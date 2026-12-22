@@ -74,7 +74,9 @@ class DemandWindowCache:
         """Restore the cached months, tariff detail and time zone from the Store.
 
         Sends no request. A detail that is not a dict, or a zone that is not a non-empty
-        string, is treated as not saved.
+        string, is treated as not saved. A month that cannot be read (a missing field, a bound
+        that is not an ISO datetime with a UTC offset, a malformed body) is skipped, and the
+        next refresh saves the Store without it.
         """
         data = await self._store.async_load()
         if not data:
@@ -86,17 +88,23 @@ class DemandWindowCache:
         fetched_at = data.get("fetched_at")
         self.fetched_at = datetime.fromisoformat(fetched_at) if fetched_at else None
         for saved in data.get("months", []):
-            charges = parse_charges(saved["body"])
-            if charges is None:
+            try:
+                charges = parse_charges(saved["body"])
+                if charges is None:
+                    continue
+                start = datetime.fromisoformat(saved["start"])
+                end = datetime.fromisoformat(saved["end"])
+                if start.tzinfo is None or end.tzinfo is None:
+                    raise ValueError("no UTC offset")
+            except (KeyError, TypeError, ValueError, AttributeError):
+                # A damaged month; the next refresh saves the Store without it.
+                self._dropped_on_load = True
                 continue
-            start = datetime.fromisoformat(saved["start"])
             if not self._starts_a_billing_month(start):
                 # Cached on an earlier billing day; the next refresh saves the Store without it.
                 self._dropped_on_load = True
                 continue
-            self._months.append(
-                _Month(start, datetime.fromisoformat(saved["end"]), saved["body"], charges)
-            )
+            self._months.append(_Month(start, end, saved["body"], charges))
 
     async def async_save_service_data(self, detail: dict, time_zone: str) -> None:
         """Hold and save the tariff detail and DNSP time zone; no save when both are unchanged."""

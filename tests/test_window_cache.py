@@ -246,6 +246,52 @@ async def test_billing_day_change_drops_months_cached_on_the_old_day(hass, hass_
     assert [(m["start"], m["end"]) for m in months] == [(nov_15.isoformat(), dec_15.isoformat())]
 
 
+_DEC = {"start": DEC_START.isoformat(), "end": datetime(2027, 1, 1, tzinfo=MELBOURNE).isoformat()}
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        pytest.param({"end": _DEC["end"], "body": {"charges": []}}, id="no start"),
+        pytest.param({"start": _DEC["start"], "body": {"charges": []}}, id="no end"),
+        pytest.param(dict(_DEC), id="no body"),
+        pytest.param({**_DEC, "start": "1 December", "body": {"charges": []}}, id="start not ISO"),
+        pytest.param({**_DEC, "end": 20270101, "body": {"charges": []}}, id="end not ISO"),
+        pytest.param({**_DEC, "body": None}, id="body not an object"),
+        pytest.param("2026-12-01", id="month not an object"),
+        pytest.param(
+            {**_DEC, "body": {"charges": [{"period": "peak", "windows": [{"start": "x"}]}]}},
+            id="charge window damaged",
+        ),
+        pytest.param({**_DEC, "body": {"charges": ["peak"]}}, id="charge not an object"),
+        pytest.param(
+            {"start": "2026-12-01T00:00:00", "end": "2027-01-01T00:00:00", "body": {"charges": []}},
+            id="no UTC offset",
+        ),
+    ],
+)
+async def test_damaged_month_is_skipped_and_the_next_refresh_saves_without_it(
+    hass, hass_storage, damaged
+):
+    await DemandWindowCache(hass, _coordinator(), ENTRY_ID, 1).async_refresh(NOW)
+    hass_storage[STORE_KEY]["data"]["months"].append(damaged)
+    coordinator = _coordinator()
+    cache = DemandWindowCache(hass, coordinator, ENTRY_ID, 1)
+
+    await cache.async_load()
+
+    assert cache.covers(NOW)
+    assert len(cache.charges(NOW)) == 2
+
+    await cache.async_refresh(NOW + timedelta(hours=1))
+
+    coordinator.async_fetch_demand_windows.assert_not_called()
+    months = hass_storage[STORE_KEY]["data"]["months"]
+    assert [(m["start"], m["end"]) for m in months] == [
+        (NOV_START.isoformat(), DEC_START.isoformat())
+    ]
+
+
 async def test_billing_day_change_rewrites_the_store_when_the_fetch_fails(hass, hass_storage):
     await DemandWindowCache(hass, _coordinator(), ENTRY_ID, 1).async_refresh(NOW)
     coordinator = _coordinator(DemandWindowsUnavailable("down"))

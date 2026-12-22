@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Wrong tariff rate, window or price
+    url: https://github.com/Open-Energy-Collective/tariff-service/issues
+    about: Tariff data comes from the Tariff Data Service. Report a wrong rate, time window or missing tariff there.
+  - name: Security vulnerability
+    url: https://github.com/Open-Energy-Collective/ha-tariff-au/security/advisories/new
+    about: Report privately. Do not open a public issue for a vulnerability.

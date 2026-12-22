@@ -41,6 +41,11 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install test dependencies
-        run: pip install "${{ matrix.plugin }}"
+        # HA's package_constraints.txt pins what HA tests against (habluetooth 9+ broke
+        # the plugin's bluetooth fixture); a plain install does not read it.
+        run: |
+          pip install "${{ matrix.plugin }}"
+          constraints=$(python -c 'import homeassistant, os; print(os.path.join(os.path.dirname(homeassistant.__file__), "package_constraints.txt"))')
+          pip install -c "$constraints" "${{ matrix.plugin }}"
       - name: Run tests
         run: python -m pytest tests/ -v

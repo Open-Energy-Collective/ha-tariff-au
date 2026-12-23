@@ -292,6 +292,32 @@ async def test_damaged_month_is_skipped_and_the_next_refresh_saves_without_it(
     ]
 
 
+@pytest.mark.parametrize(
+    "fetched_at",
+    [
+        pytest.param("17 November", id="not ISO"),
+        pytest.param(20261117, id="not a string"),
+        pytest.param("2026-11-17T12:00:00", id="no UTC offset"),
+    ],
+)
+async def test_damaged_fetched_at_counts_as_never_fetched(hass, hass_storage, fetched_at):
+    await DemandWindowCache(hass, _coordinator(), ENTRY_ID, 1).async_refresh(NOW)
+    hass_storage[STORE_KEY]["data"]["fetched_at"] = fetched_at
+    coordinator = _coordinator()
+    cache = DemandWindowCache(hass, coordinator, ENTRY_ID, 1)
+
+    await cache.async_load()
+
+    assert cache.fetched_at is None
+    assert cache.covers(NOW)
+
+    later = NOW + timedelta(hours=1)
+    await cache.async_refresh(later)
+
+    assert _ranges(coordinator) == [(NOV_START, DEC_START)]
+    assert hass_storage[STORE_KEY]["data"]["fetched_at"] == later.isoformat()
+
+
 async def test_billing_day_change_rewrites_the_store_when_the_fetch_fails(hass, hass_storage):
     await DemandWindowCache(hass, _coordinator(), ENTRY_ID, 1).async_refresh(NOW)
     coordinator = _coordinator(DemandWindowsUnavailable("down"))

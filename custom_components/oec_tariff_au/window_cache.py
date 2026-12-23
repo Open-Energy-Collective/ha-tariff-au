@@ -76,7 +76,8 @@ class DemandWindowCache:
         Sends no request. A detail that is not a dict, or a zone that is not a non-empty
         string, is treated as not saved. A month that cannot be read (a missing field, a bound
         that is not an ISO datetime with a UTC offset, a malformed body) is skipped, and the
-        next refresh saves the Store without it.
+        next refresh saves the Store without it. A `fetched_at` that cannot be read counts as
+        never fetched.
         """
         data = await self._store.async_load()
         if not data:
@@ -85,8 +86,13 @@ class DemandWindowCache:
         self.saved_detail = detail if isinstance(detail, dict) else None
         zone = data.get("dnsp_time_zone")
         self.saved_time_zone = zone if isinstance(zone, str) and zone else None
-        fetched_at = data.get("fetched_at")
-        self.fetched_at = datetime.fromisoformat(fetched_at) if fetched_at else None
+        self.fetched_at = None
+        try:
+            fetched_at = datetime.fromisoformat(data["fetched_at"])
+            if fetched_at.tzinfo is not None:
+                self.fetched_at = fetched_at
+        except (KeyError, TypeError, ValueError):
+            pass  # Missing or damaged: counts as never fetched, so the next refresh fetches.
         for saved in data.get("months", []):
             try:
                 charges = parse_charges(saved["body"])

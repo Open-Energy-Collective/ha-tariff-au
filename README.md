@@ -6,7 +6,7 @@ Real-time Australian network tariff data in Home Assistant, powered by the [Tari
 ## Features
 
 - **Current rate** sensor ($/kWh). Updates every 5 minutes.
-- **Current period** sensor. Reads peak, off_peak, shoulder, solar_soak.
+- **Current period** sensor. Reads the tariff's period name now, one of the [period names](#period-names).
 - **Demand window** enum sensor. Reads `active` or `inactive`, selectable as a dropdown in automation triggers.
 - **Daily supply charge** sensor
 - **Demand rate** sensor listing every demand charge, with its windows and method, in a `charges` attribute
@@ -58,11 +58,31 @@ Entity IDs follow the pattern `sensor.tariff_{dnsp}_{tariff}_{name}`. For exampl
 | Entity | Unit | Description |
 |--------|------|-------------|
 | `sensor.tariff_energex_3900_current_rate` | $/kWh | Active energy rate now |
-| `sensor.tariff_energex_3900_current_period` | - | peak, off_peak, shoulder, solar_soak |
+| `sensor.tariff_energex_3900_current_period` | - | Period name now, one of the [period names](#period-names) |
 | `sensor.tariff_energex_3900_daily_supply_charge` | $/day | Fixed daily network charge |
 | `sensor.tariff_energex_3900_demand_rate` | $/kW/month | Highest rate among the demand charges in season now |
 | `sensor.tariff_energex_3900_tariff_name` | - | Human-readable tariff name |
 | `sensor.tariff_energex_3900_demand_window` | - | Whether demand is being measured: `active`, `inactive` |
+
+### Period names
+
+Current Period reads the period name the tariff service gives, kept as each distributor names it:
+
+| Value | Meaning |
+|-------|---------|
+| `peak` | The highest priced window |
+| `shoulder` | A window priced between peak and off-peak |
+| `off_peak` | The low priced window |
+| `anytime` | One rate at all times (flat tariffs) |
+| `controlled_load` | A separately switched load such as hot water |
+| `solar_soak` | A cheap midday window |
+| `saver` | A cheap midday window, the same kind as `solar_soak` (CitiPower, Powercor, United Energy) |
+| `solar_sponge` | A cheap midday window, the same kind as `solar_soak` (SA Power Networks) |
+| `block_1` | The first consumption block |
+| `block_2` | Consumption above the first block |
+| `none` | No single rate is in force |
+
+An automation for the cheap midday window should match all three: `solar_soak`, `saver` and `solar_sponge`.
 
 ### Demand Tracking Sensors (if power entity configured)
 

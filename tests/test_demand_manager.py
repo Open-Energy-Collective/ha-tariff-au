@@ -256,9 +256,11 @@ async def test_billing_day_15_resets_across_a_calendar_month(hass):
     cache.async_refresh.assert_awaited_once_with(reset_at)
 
 
-async def test_dropped_key_bills_until_reset(hass):
+async def test_dropped_key_bills_until_reset(hass, freezer):
     sydney = ZoneInfo("Australia/Sydney")
     now = datetime(2026, 11, 17, 17, 0, tzinfo=sydney)
+    # The cache listener syncs on the real clock: hold it inside the cached months (#40).
+    freezer.move_to(now)
     summer, winter = N72["demand_charges"]
     # A reform moves October into summer: the old summer key is dropped, a new one added.
     reformed = {**summer, "months": [1, 2, 3, 10, 11, 12], "rate": 3.0}

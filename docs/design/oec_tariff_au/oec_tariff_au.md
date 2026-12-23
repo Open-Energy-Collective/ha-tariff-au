@@ -4,7 +4,7 @@ Intended design, for human readers. The specs cited below govern.
 
 Drawn from: [functional design §1](../../spec/oec_tariff_au/functional-design.md#1-overview), [§2](../../spec/oec_tariff_au/functional-design.md#2-data-model), [§3](../../spec/oec_tariff_au/functional-design.md#3-business-rules), [§4](../../spec/oec_tariff_au/functional-design.md#4-api-specification)
 
-Checked against `feat/1.4.0` `a727dfc` on 2026-11-23.
+Checked against `feat/1.5.0` `54d45f6` on 2026-12-23.
 
 ## 1. The integration reads tariff-service and one power entity, and serves sensors
 
@@ -50,7 +50,7 @@ flowchart TD
 
 ## 3. Each sample reaches a charge's peak only inside that charge's window
 
-One 30 s sample, end to end ([rules 3.11 to 3.13](../../spec/oec_tariff_au/functional-design.md#demand-measurement)).
+One 30 s sample, end to end ([rules 3.11 to 3.13](../../spec/oec_tariff_au/functional-design.md#demand-measurement)). A `daily_window_avg` charge collects a whole day, midnight to midnight, and its day closes at the first reading of a later day or at the billing reset.
 
 ```mermaid
 flowchart TD
@@ -61,10 +61,13 @@ flowchart TD
   SY --> P{"power reading<br/>a number?"}
   P -->|no| E["Skip"]
   P -->|yes| C{"cached month<br/>covers now?"}
-  C -->|no| F["Flush pending blocks"]
-  C -->|yes| W{"per charge:<br/>in its window?"}
-  W -->|no| FL["Flush that charge's block"]
-  W -->|yes| B["Add to the 30 min block,<br/>or the peak for monthly_peak"]
+  C -->|no| F["Close pending 30 min blocks;<br/>an open day stays open"]
+  C -->|yes| D{"per charge: daily_window_avg<br/>with an open earlier day?"}
+  D -->|yes| DC["Close that day:<br/>its mean is a candidate peak"]
+  D -->|no| W{"in its window?"}
+  DC --> W
+  W -->|no| FL["Close that charge's 30 min block;<br/>a daily_window_avg day stays open"]
+  W -->|yes| B["Add to the 30 min block, the day's mean<br/>for daily_window_avg, or the peak for monthly_peak"]
   E --> N["Notify demand sensors when a peak,<br/>the trackers or the last reset changed"]
   F --> N
   FL --> N

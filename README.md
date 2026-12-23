@@ -5,14 +5,14 @@ Real-time Australian network tariff data in Home Assistant, powered by the [Tari
 
 ## Features
 
-- **Current rate** sensor ($/kWh) — updates every 5 minutes
-- **Current period** sensor — peak, off_peak, shoulder, solar_soak
-- **Demand window** enum sensor — `active` or `inactive`, selectable as a dropdown in automation triggers
+- **Current rate** sensor ($/kWh). Updates every 5 minutes.
+- **Current period** sensor. Reads the tariff's period name now, one of the [period names](#period-names).
+- **Demand window** enum sensor. Reads `active` or `inactive`, selectable as a dropdown in automation triggers.
 - **Daily supply charge** sensor
 - **Demand rate** sensor listing every demand charge, with its windows and method, in a `charges` attribute
-- **Demand charge tracker** — monitors your grid power and calculates peak demand charges, with a `demand_recorded_at` attribute giving the time of the current chargeable peak
-- **Example dashboard card** — `dashboards/demand-card.yaml` shows demand-tracking status at a glance
-- **Config flow UI** — pick your DNSP, tariff, and optionally configure demand tracking
+- **Demand charge tracker**. Monitors your grid power and calculates peak demand charges, with a `demand_recorded_at` attribute giving the time of the current chargeable peak.
+- **Example dashboard card**. `dashboards/demand-card.yaml` shows demand-tracking status at a glance.
+- **Config flow UI**. Pick your DNSP, tariff, and optionally configure demand tracking.
 
 ## Supported DNSPs
 
@@ -58,18 +58,38 @@ Entity IDs follow the pattern `sensor.tariff_{dnsp}_{tariff}_{name}`. For exampl
 | Entity | Unit | Description |
 |--------|------|-------------|
 | `sensor.tariff_energex_3900_current_rate` | $/kWh | Active energy rate now |
-| `sensor.tariff_energex_3900_current_period` | - | peak, off_peak, shoulder, solar_soak |
+| `sensor.tariff_energex_3900_current_period` | - | Period name now, one of the [period names](#period-names) |
 | `sensor.tariff_energex_3900_daily_supply_charge` | $/day | Fixed daily network charge |
-| `sensor.tariff_energex_3900_demand_rate` | $/kW/month | Highest rate among the demand charges in season now |
+| `sensor.tariff_energex_3900_demand_rate` | $/kW/month | Highest rate among the demand charges billed now |
 | `sensor.tariff_energex_3900_tariff_name` | - | Human-readable tariff name |
 | `sensor.tariff_energex_3900_demand_window` | - | Whether demand is being measured: `active`, `inactive` |
+
+### Period names
+
+Current Period reads the period name the tariff service gives, kept as each distributor names it:
+
+| Value | Meaning |
+|-------|---------|
+| `peak` | The highest priced window |
+| `shoulder` | A window priced between peak and off-peak |
+| `off_peak` | The low priced window |
+| `anytime` | One rate at all times (flat tariffs) |
+| `controlled_load` | A separately switched load such as hot water |
+| `solar_soak` | A cheap midday window |
+| `saver` | A cheap midday window, the same kind as `solar_soak` (CitiPower, Powercor, United Energy) |
+| `solar_sponge` | A cheap midday window, the same kind as `solar_soak` (SA Power Networks) |
+| `block_1` | The price for usage up to a set amount, on a block tariff (Endeavour N90). Current Period reads `none` on a block tariff, not this |
+| `block_2` | The price for usage above that amount, on a block tariff |
+| `none` | No single rate applies now. A block tariff reads this, because its price depends on how much has been used |
+
+An automation for the cheap midday window should match all three: `solar_soak`, `saver` and `solar_sponge`.
 
 ### Demand Tracking Sensors (if power entity configured)
 
 | Entity | Unit | Description |
 |--------|------|-------------|
 | `sensor.tariff_energex_3900_month_peak_demand` | kW | Highest chargeable peak across the demand charges: this billing month, or the last 12 months for a rolling charge |
-| `sensor.tariff_energex_3900_monthly_demand_charge` | $ | Sum over the demand charges of chargeable peak times rate |
+| `sensor.tariff_energex_3900_monthly_demand_charge` | $ | Sum over the demand charges billed this month of chargeable peak times rate |
 | `sensor.tariff_energex_3900_demand_surcharge` | $/kWh | Demand charge amortized per kWh |
 
 ### Demand Tracking Details
@@ -79,18 +99,18 @@ The tracker automatically uses the correct measurement methodology for your DNSP
 | Method | DNSPs | How it works |
 |--------|-------|--------------|
 | `30min_avg` | Energex | Average kW over highest 30-min block |
-| `30min_max` | Ausgrid, Endeavour, Essential, Evoenergy, Power Water, SAPN | Max kW in any 30-min block |
+| `30min_max` | Ausgrid, Endeavour, Essential, Evoenergy, Jemena, Power Water, SAPN | Max kW in any 30-min block |
 | `monthly_peak` | AusNet | Absolute max during demand window |
-| `rolling_12month_max` | Jemena | Max of last 12 monthly peaks |
+| `daily_window_avg` | SAPN (LBAD peak) | Average kW over each day's window; the highest day. A day's average counts from the first reading after midnight |
 
-Samples every 30 seconds. Each demand charge on the tariff is measured on its own, only inside the windows the tariff service lists for it (time, days, season, time zone and public holidays). Persists across restarts. Needs tariff-service 0.10.0 or later; without demand windows covering now, nothing is measured and Demand Window is unavailable.
+Samples every 30 seconds. Each demand charge on the tariff is measured on its own, only inside the windows the tariff service lists for it (time, days, season, time zone and public holidays). Persists across restarts, including a `daily_window_avg` day in progress. Needs tariff-service 0.10.0 or later; without demand windows covering now, nothing is measured and Demand Window is unavailable.
 
 | Entity | Meaning |
 |--------|---------|
-| Demand Rate | Highest rate among the charges in season now, `0.0` when none is. The `charges` attribute lists every charge. |
+| Demand Rate | Highest rate among the charges billed now, `0.0` when none is. The `charges` attribute lists every charge. |
 | Demand Window | `active` when any charge's window covers now. `active_charges` lists which. |
 | Month Peak Demand | Highest chargeable peak across the charges. `charges` gives each charge's peak. |
-| Monthly Demand Charge | Sum over the charges of chargeable peak times rate. `charges` gives each amount. |
+| Monthly Demand Charge | Sum over the charges billed this billing month of chargeable peak times rate. A charge is billed when the billing month so far touches its `billed_months`, else the months it is measured. `charges` gives each amount, `0` in a billing month it is not billed. |
 | Demand Surcharge | Sum over the charges with a recorded peak and window hours this month of rate divided by that charge's window hours in the billing month. While tariff-service has not yet published the next financial year and the billing month crosses 1 July, `partial_month` is `true` and the surcharge is unknown once any charge has a recorded peak (`0.0` while none has). |
 
 Charges that bill the highest of the last 12 months (`rolling_12_months`) use that peak. Charges in kVA are measured from your kW sensor as a stand-in, so they read low, and their `charges` entry carries `"measured_as": "kW"`.

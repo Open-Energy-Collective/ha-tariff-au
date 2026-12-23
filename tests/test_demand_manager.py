@@ -15,7 +15,7 @@ from custom_components.oec_tariff_au.demand_manager import DemandManager
 from custom_components.oec_tariff_au.demand_windows import charge_key
 from custom_components.oec_tariff_au.window_cache import DemandWindowCache
 
-from .fixtures import EA302, EVO_023, LBAD, N72, windows_body
+from .fixtures import EA302, EVO_023, LBAD, LBAD_0_12, N72, windows_body
 from .fixtures import in_season as _in_season
 from .fixtures import windows_coordinator as _coordinator
 
@@ -256,9 +256,11 @@ async def test_billing_day_15_resets_across_a_calendar_month(hass):
     cache.async_refresh.assert_awaited_once_with(reset_at)
 
 
-async def test_dropped_key_bills_until_reset(hass):
+async def test_dropped_key_bills_until_reset(hass, freezer):
     sydney = ZoneInfo("Australia/Sydney")
     now = datetime(2026, 11, 17, 17, 0, tzinfo=sydney)
+    # The cache listener syncs on the real clock: hold it inside the cached months (#40).
+    freezer.move_to(now)
     summer, winter = N72["demand_charges"]
     # A reform moves October into summer: the old summer key is dropped, a new one added.
     reformed = {**summer, "months": [1, 2, 3, 10, 11, 12], "rate": 3.0}
@@ -489,3 +491,60 @@ async def test_listener_called_when_a_block_changes_a_peak(hass):
     manager._async_sample(now + timedelta(minutes=35))
     manager._async_sample(now + timedelta(minutes=61))
     assert calls == [1]
+
+
+# daily_window_avg (#35): a gap in readings keeps the day open; the billing reset closes it.
+
+
+async def _lbad_0_12(hass, now):
+    manager, cache, coordinator = await _setup(hass, LBAD_0_12, now)
+    peak, anytime = (_tracker(manager, c) for c in LBAD_0_12["demand_charges"])
+    return manager, cache, peak, anytime
+
+
+async def test_hass_stop_keeps_a_daily_window_avg_day_open(hass):
+    now = datetime(2027, 1, 15, 18, 0, tzinfo=ZoneInfo("Australia/Adelaide"))
+    manager, _, peak, anytime = await _lbad_0_12(hass, now)
+    manager.start()
+    _power(hass, 2.5)
+    manager._async_sample(now)
+
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+
+    assert anytime.month_peak_kw == 2.5
+    assert peak.month_peak_kw == 0.0
+    assert peak.day_count == 1
+    manager.stop()
+    assert peak.day_count == 1
+    saved = {t["period"]: t["state"] for t in manager.save_state()["trackers"]}
+    assert saved["peak"]["day_count"] == 1
+
+
+async def test_no_cover_keeps_a_daily_window_avg_day_open(hass):
+    now = datetime(2027, 1, 15, 18, 0, tzinfo=ZoneInfo("Australia/Adelaide"))
+    manager, cache, peak, _ = await _lbad_0_12(hass, now)
+    _power(hass, 4.0)
+    manager._async_sample(now)
+    cache.covers = lambda when: False
+
+    manager._async_sample(now + timedelta(minutes=1))
+
+    assert peak.month_peak_kw == 0.0
+    assert peak.day_count == 1
+
+
+async def test_billing_reset_closes_a_daily_window_avg_day_into_the_old_month(hass):
+    adelaide = ZoneInfo("Australia/Adelaide")
+    now = datetime(2027, 1, 31, 18, 0, tzinfo=adelaide)
+    manager, cache, peak, _ = await _lbad_0_12(hass, now)
+    _power(hass, 3.0)
+    manager._async_sample(now)
+    cache.async_refresh = AsyncMock()
+
+    manager._async_sample(datetime(2027, 2, 1, 0, 0, 30, tzinfo=adelaide))
+    await hass.async_block_till_done()
+
+    assert peak.previous_month_peak_kw == 3.0
+    assert peak.month_peak_kw == 0.0
+    assert peak.day_count == 0

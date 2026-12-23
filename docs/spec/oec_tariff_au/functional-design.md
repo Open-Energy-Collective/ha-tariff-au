@@ -43,8 +43,14 @@ tariff).
 - a `detail` that is not an object, or a `dnsp_time_zone` that is not a non-empty string,
   counts as not saved; a Store without a `detail` leads to a first start (rule 3.2);
 - a month whose `body` has no `charges` key is skipped;
+- a month that cannot be read is dropped, and the next refresh saves the Store without it: a
+  month that is not an object, a missing `start`, `end` or `body`, a bound that is not ISO or
+  has no UTC offset, a `body` that is not an object, or a charge or charge window that cannot
+  be read;
 - a month that does not start on the current billing day is dropped, and the next refresh
-  saves the Store without it.
+  saves the Store without it;
+- a `fetched_at` that is missing, not ISO or without a UTC offset counts as never fetched, so
+  the next refresh fetches the month holding now.
 
 The Store is deleted when the entry is deleted.
 
@@ -52,8 +58,9 @@ The Store is deleted when the entry is deleted.
 
 `{version: 2, last_reset, trackers: [{period, months, charge, state}]}`, where `state` holds
 `month_peak_kw`, `month_peak_recorded_at`, `previous_month_peak_kw`, `monthly_peaks_12`
-(list of `[kW, ISO time or null]`, or plain kW numbers, at most 12), `last_reset` and
-`rate`. A saved `rate` applies only to a key the tariff no longer lists; a listed key takes
+(list of `[kW, ISO time or null]`, or plain kW numbers, at most 12), `last_reset`,
+`rate`, and for an open `daily_window_avg` day `day_start` (ISO midnight), `day_sum` (kW) and
+`day_count`; `day_start` null or absent means no open day. A saved `rate` applies only to a key the tariff no longer lists; a listed key takes
 the cached or detail rate. A blob without `version` is a single-tracker blob and restores
 onto one charge (rule 3.12).
 
@@ -131,13 +138,14 @@ A window is half-open, `start <= t < end`, compared as UTC instants.
    key takes the detail's charge);
 3. reads the power entity: `unknown`, `unavailable` or a non-number is skipped; a `W` unit is
    divided by 1000;
-4. when no cached month covers now, flushes every pending block and records nothing;
+4. when no cached month covers now, closes every pending 30 min block and records nothing; an
+   open `daily_window_avg` day stays open;
 5. otherwise feeds each tracker the reading, in window when its charge's windows hold now.
 
 Check: `4500` with unit `W` is sampled as `4.5` kW.
 
-3.12 **Trackers.** Each charge key has one tracker. An out-of-window reading flushes a
-pending block and is dropped. Blocks are 30 min, aligned on `:00` and `:30` in HA's configured time zone. Per
+3.12 **Trackers.** Each charge key has one tracker. An out-of-window reading closes a
+pending 30 min block and is dropped. Blocks are 30 min, aligned on `:00` and `:30` in HA's configured time zone. Per
 `measurement_method` (default `30min_avg`):
 
 | Method | Block value | Month peak |
@@ -145,6 +153,14 @@ pending block and is dropped. Blocks are 30 min, aligned on `:00` and `:30` in H
 | `30min_avg` | mean of the block's readings | highest block value |
 | `30min_max`, `rolling_12month_max` | highest reading in the block | highest block value |
 | `monthly_peak` | none | highest single reading |
+| `daily_window_avg` | mean of the day's in-window readings | highest day value |
+
+A `daily_window_avg` day runs from midnight to midnight in HA's configured time zone and
+holds every in-window reading of that day; an out-of-window reading does not close it. The
+day closes at the first reading of a later day, in window or not, or at the billing reset;
+its mean is then a candidate peak, recorded at the day's midnight.
+Check: in-window readings 8.0 kW at 17:00 and 2.0 kW at 22:00 on one day give a day value of
+5.0.
 
 Peaks are rounded to 3 decimals. `peak_period: rolling_12_months` makes the chargeable
 demand the highest of this month's peak and the last 12 closed months; otherwise it is this
@@ -153,14 +169,16 @@ now, else the first detail charge; it is dropped when no detail charge has a tra
 Check: readings 4.0 and 6.0 kW in one block give 5.0 (`30min_avg`) or 6.0 (`30min_max`).
 
 3.13 **Billing reset.** At the first sample on or after midnight of `billing_day` in HA's configured time zone, each
-tracker flushes, records its peak as the previous month's and in its 12-month history, and
+tracker closes its pending block and any open day, records its peak as the previous month's and in its 12-month history, and
 starts at 0. On a first sample with no restored `last_reset`, this closes a 0 kW month into
 the history. A key neither the cached month nor the latest detail lists is removed, unless
 there is no cover or no detail listing charges, when none is removed. A restored key the
 tariff no longer lists bills at its saved rate until then.
 
-3.14 **Stop and unload.** On HA stop, every pending block is flushed before RestoreEntity
-saves state. On unload, the manager flushes and stops before the platforms unload.
+3.14 **Stop and unload.** On HA stop, every pending 30 min block is closed before
+RestoreEntity saves state; an open `daily_window_avg` day is saved open and continues after a
+restart on the same day. On unload, the manager closes pending 30 min blocks, keeping an open
+day, and stops before the platforms unload.
 
 3.15 **kVA charges.** A charge with `unit: kVA` is measured from the kW power entity, as a
 stand-in, and marked `measured_as: kW`.
@@ -170,7 +188,8 @@ stand-in, and marked `measured_as: kW`.
 3.16 **Tariff sensors** (Current Rate, Current Period, Daily Supply Charge, Tariff Name, and,
 when the detail at setup lists demand charges, Demand Rate) are unavailable until tariff-service has
 answered since this start, and while the last update failed. Demand Rate is the highest rate
-among the charges in season now, `0.0` when none is.
+among the charges `/calculate/current-rate` lists in force now (from tariff-service 0.12.0,
+those in their `billed_months`), `0.0` when none is.
 
 3.17 **Demand Window** exists when the detail at setup lists demand charges. It is `active` while any cached charge's window holds now, else
 `inactive`, with `active_charges` listing the periods. It is unavailable while no cached
@@ -184,8 +203,15 @@ always available. They write their state on each coordinator update HA notifies,
 whenever a sample changes a peak, the set of trackers or the last reset, through a
 tariff-service outage too.
 - Month Peak Demand is the highest chargeable demand across the charges, in kW.
-- Monthly Demand Charge is the sum over charges of chargeable demand times rate, rounded to
-  cents. Check: 5.0 kW at 10 $/kW plus 2.0 kW at 5 $/kW gives `60.00`.
+- Monthly Demand Charge is the sum, over the charges billed this month, of chargeable demand
+  times rate, rounded to cents. A charge is billed when any calendar month from the start of
+  the billing month holding now (rule 3.6) to now, in HA's configured time zone, is in its
+  `billed_months`, else in its `months`; a charge with neither is billed every month. The
+  `charges` attribute gives a charge not billed this month the amount `0.0`.
+  Check: 5.0 kW at 10 $/kW plus 2.0 kW at 5 $/kW gives `60.00`. A 4.0 kW peak at 5.454 $/kW
+  on a charge with `months` 11 to 3 and `billed_months` null gives `0.00` in June and `21.82`
+  with `billed_months` 1 to 12; with billing day 15 it gives `21.82` on 5 April (the billing
+  month began on 15 March) and `0.00` on 5 May.
 - Demand Surcharge is the sum, over charges with a chargeable demand above 0 and cached
   windows, of rate divided by that charge's window hours in the cached month, rounded to 5
   decimals. While the month holding now is partial
@@ -203,9 +229,9 @@ that gains demand charges creates their entities at the next reload. Any options
 | Request | Used for |
 |---|---|
 | `GET /dnsps` | DNSP list (config flow) and the DNSP's `timezone` |
-| `GET /tariffs/<dnsp>` | tariff list (config flow) |
-| `GET /tariffs/<dnsp>/<tariff>` | tariff detail: `daily_supply_charge`, `demand_charges` (coordinator and config flow) |
-| `GET /calculate/current-rate?dnsp&tariff&datetime` | the rate now, its period, in-season `demand_charges` |
+| `GET /tariffs/<dnsp>` | tariff list (config flow): `code`, `name`, `tariff_class` |
+| `GET /tariffs/<dnsp>/<tariff>` | tariff detail: `daily_supply_charge`, `demand_charges` with `measurement_method` and `billed_months` (coordinator and config flow) |
+| `GET /calculate/current-rate?dnsp&tariff&datetime` | the rate now, its period, the `demand_charges` in force |
 | `GET /calculate/demand-windows?dnsp&tariff&start&end` | per-charge windows for a range; needs 0.10.0 or later |
 
 Every request has a 10 s timeout and honours the shared backoff (rule 3.5).
@@ -214,7 +240,10 @@ Every request has a 10 s timeout and honours the shared backoff (rule 3.5).
 
 One device per entry, `Tariff (<dnsp>/<tariff>)`, holding the sensors of rules 3.16 to 3.18.
 The config flow has three steps: DNSP, tariff, and the optional power entity and billing
-day. The third is skipped when the tariff detail lists no demand charges, and shown when
+day. The tariff step labels each tariff `code · Class · name`, or `code · name` when the
+tariff has no class or its name holds the class as a whole word in any case; the name is
+shown as tariff-service gives it. It lists residential, business, large, any other class,
+then no class, each by code, and stores the code. The third step is skipped when the tariff detail lists no demand charges, and shown when
 that check fails. The options flow changes the power entity and billing day in the entry data, which reloads
 the entry (rule 3.19).
 
@@ -255,9 +284,14 @@ enforces it.
 
 ## 7. Contract changes
 
-- **Store, version 1:** gains the optional keys `detail` and `dnsp_time_zone`. Additive;
-  the version is unchanged. Carrier: the entry's Store. Consumer: setup (rule 3.1). A Store
-  without them, as 1.3.0 writes it, leads to a first start (rule 3.2); 1.3.0 reads a Store
+- **Restore data, state version 2:** each tracker's `state` gains the optional keys
+  `day_start`, `day_sum` and `day_count` (rule 3.14). Additive; the version is unchanged.
+  Carrier: the Month Peak Demand sensor's RestoreEntity extra data. Consumer: the demand
+  manager's restore. A blob without them restores with no open day; 1.4.0 reads a blob
   holding them and ignores them.
-- **Restore data, state version 2:** unchanged.
-- **tariff-service API:** unchanged; needs 0.10.0 or later.
+- **Store, version 1:** unchanged. Load drops a month or `fetched_at` it cannot read (section
+  2) instead of failing setup.
+- **tariff-service API:** needs 0.10.0 or later. Newly read, each optional: `tariff_class` on
+  the tariff list, and from 0.12.0 `billed_months` and the `measurement_method` value
+  `daily_window_avg`. A tariff without `tariff_class` is shown without a class; a charge
+  without `billed_months` bills in its `months`.

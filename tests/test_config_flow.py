@@ -257,3 +257,112 @@ def test_rate_limited_error_has_ui_text_in_strings_and_translations():
     for name in ("strings.json", "translations/en.json"):
         errors = json.loads((base / name).read_text())["config"]["error"]
         assert errors.get("rate_limited"), name
+
+
+# --- #38: no em dash in user-facing text ---------------------------------------
+
+REPO_DIR = COMPONENT_DIR.parent
+EM_DASH = "\u2014"
+
+
+def _picker_labels(result) -> dict:
+    """The tariff step's options, code to label."""
+    (validator,) = result["data_schema"].schema.values()
+    return dict(validator.container)
+
+
+async def test_tariff_picker_label_has_no_em_dash(hass, aioclient_mock):
+    aioclient_mock.get(TARIFFS_URL, json=[{"code": "3900", "name": "Residential Demand"}])
+    flow = _make_flow(hass)
+
+    result = await flow.async_step_tariff()
+
+    assert _picker_labels(result) == {"3900": "3900 · Residential Demand"}
+
+
+def test_no_em_dash_in_user_facing_text():
+    paths = [
+        REPO_DIR / "README.md",
+        *(COMPONENT_DIR / "oec_tariff_au").glob("*.json"),
+        *(COMPONENT_DIR / "oec_tariff_au" / "translations").glob("*.json"),
+        *COMPONENT_DIR.rglob("*.py"),
+    ]
+    hits = [
+        f"{path.relative_to(REPO_DIR)}:{number}"
+        for path in paths
+        for number, line in enumerate(path.read_text().splitlines(), start=1)
+        if EM_DASH in line
+    ]
+    assert hits == []
+
+
+# --- #39: the tariff picker shows each tariff's class, residential first -------
+
+
+async def test_tariff_picker_shows_class_residential_first_then_by_code(hass, aioclient_mock):
+    aioclient_mock.get(
+        TARIFFS_URL,
+        json=[
+            {"code": "8400", "name": "Large Demand", "tariff_class": "large"},
+            {"code": "7200", "name": "Business ToU", "tariff_class": "business"},
+            {"code": "3900", "name": "Residential Demand", "tariff_class": "residential"},
+            {"code": "6900", "name": "Residential ToU", "tariff_class": "residential"},
+            {"code": "1000", "name": "Unclassed", "tariff_class": None},
+            {"code": "0500", "name": "Old Service"},
+            {"code": "9000", "name": "Future Class", "tariff_class": "community"},
+        ],
+    )
+    flow = _make_flow(hass)
+
+    result = await flow.async_step_tariff()
+
+    assert list(_picker_labels(result).items()) == [
+        ("3900", "3900 · Residential Demand"),
+        ("6900", "6900 · Residential ToU"),
+        ("7200", "7200 · Business ToU"),
+        ("8400", "8400 · Large Demand"),
+        ("9000", "9000 · Community · Future Class"),
+        ("0500", "0500 · Old Service"),
+        ("1000", "1000 · Unclassed"),
+    ]
+
+
+async def test_tariff_picker_shows_the_class_only_when_the_name_lacks_it(hass, aioclient_mock):
+    # United Energy, Ausgrid and Power Water names as tariff-service 0.12.0 serves them.
+    aioclient_mock.get(
+        TARIFFS_URL,
+        json=[
+            {"code": "LVDed", "name": "Dedicated Circuit", "tariff_class": "residential"},
+            {"code": "LVS1R", "name": "Residential Single Rate", "tariff_class": "residential"},
+            {"code": "LVTOU", "name": "Small Business ToU", "tariff_class": "business"},
+            {"code": "EA302", "name": "LV 100-160 MWh", "tariff_class": "business"},
+            {"code": "T2", "name": "Non-residential Tariff", "tariff_class": "business"},
+            {"code": "R9", "name": "RESIDENTIAL flat", "tariff_class": "residential"},
+            {"code": "R8", "name": "Residentially Zoned", "tariff_class": "residential"},
+        ],
+    )
+    flow = _make_flow(hass)
+
+    result = await flow.async_step_tariff()
+
+    assert _picker_labels(result) == {
+        "LVDed": "LVDed · Residential · Dedicated Circuit",
+        "LVS1R": "LVS1R · Residential Single Rate",
+        "LVTOU": "LVTOU · Small Business ToU",
+        "EA302": "EA302 · Business · LV 100-160 MWh",
+        "T2": "T2 · Business · Non-residential Tariff",
+        "R9": "R9 · RESIDENTIAL flat",
+        "R8": "R8 · Residential · Residentially Zoned",
+    }
+
+
+async def test_tariff_picker_stores_the_tariff_code(hass, aioclient_mock):
+    aioclient_mock.get(
+        TARIFFS_URL,
+        json=[{"code": "3900", "name": "Residential Demand", "tariff_class": "residential"}],
+    )
+    flow = _make_flow(hass)
+
+    result = await flow.async_step_tariff()
+
+    assert result["data_schema"]({"tariff": "3900"}) == {"tariff": "3900"}

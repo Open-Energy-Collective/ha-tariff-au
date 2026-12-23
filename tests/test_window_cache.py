@@ -258,6 +258,8 @@ _DEC = {"start": DEC_START.isoformat(), "end": datetime(2027, 1, 1, tzinfo=MELBO
         pytest.param({**_DEC, "start": "1 December", "body": {"charges": []}}, id="start not ISO"),
         pytest.param({**_DEC, "end": 20270101, "body": {"charges": []}}, id="end not ISO"),
         pytest.param({**_DEC, "body": None}, id="body not an object"),
+        pytest.param({**_DEC, "body": []}, id="body a list"),
+        pytest.param({**_DEC, "body": "no windows"}, id="body a string"),
         pytest.param("2026-12-01", id="month not an object"),
         pytest.param(
             {**_DEC, "body": {"charges": [{"period": "peak", "windows": [{"start": "x"}]}]}},

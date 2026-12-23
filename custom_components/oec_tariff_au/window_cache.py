@@ -95,6 +95,8 @@ class DemandWindowCache:
             pass  # Missing or damaged: counts as never fetched, so the next refresh fetches.
         for saved in data.get("months", []):
             try:
+                if not isinstance(saved["body"], dict):
+                    raise TypeError("body is not an object")
                 charges = parse_charges(saved["body"])
                 if charges is None:
                     continue

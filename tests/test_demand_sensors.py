@@ -18,7 +18,7 @@ from custom_components.oec_tariff_au.demand_sensors import (
 from custom_components.oec_tariff_au.demand_windows import charge_key
 from custom_components.oec_tariff_au.window_cache import DemandWindowCache
 
-from .fixtures import EVO_023, LBAD, N72, NASN12, windows_coordinator
+from .fixtures import EVO_023, LBAD, LBAD_0_12, N72, NASN12, windows_coordinator
 
 POWER = "sensor.power"
 ENTRY_ID = "test_entry"
@@ -299,6 +299,21 @@ async def test_kva_charge_marked_measured_as_kw(hass):
     charges = sensor.extra_state_attributes["charges"]
     assert [c["unit"] for c in charges] == ["kVA", "kVA"]
     assert all(c["measured_as"] == "kW" for c in charges)
+
+
+async def test_current_block_samples_counts_an_open_daily_window_avg_day(hass):
+    adelaide = ZoneInfo("Australia/Adelaide")
+    now = datetime(2027, 1, 15, 18, 0, tzinfo=adelaide)
+    manager = await _manager(hass, LBAD_0_12, now)
+    manager.last_reset = datetime(2027, 1, 1, tzinfo=adelaide)
+    hass.states.async_set(POWER, "3000", {"unit_of_measurement": "W"})
+    for minutes in (0, 31, 62):
+        manager._async_sample(now + timedelta(minutes=minutes))
+    sensor = OecMonthPeakDemandSensor(
+        FakeCoordinator(LBAD_0_12["demand_charges"]), FakeEntry(), manager
+    )
+
+    assert sensor.extra_state_attributes["current_block_samples"] == 3
 
 
 async def test_kw_charge_has_no_measured_as(hass):

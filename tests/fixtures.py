@@ -152,6 +152,21 @@ LBAD = {'tariff': 'LBAD',
 
 TARIFFS = {t["tariff"]: t for t in (NASN12, N72, EVO_023, EA302, A230, LBAD)}
 
+# LBAD's demand_charges as tariff-service 0.12.0 serves them (`/tariffs/sapn/LBAD`, 2026-12-23):
+# the peak charge is measured daily_window_avg November to March and billed every month.
+LBAD_0_12 = {
+    **LBAD,
+    "demand_charges": [
+        {
+            **LBAD["demand_charges"][0],
+            "public_holidays": None,
+            "measurement_method": "daily_window_avg",
+            "billed_months": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        },
+        {**LBAD["demand_charges"][1], "public_holidays": None, "billed_months": None},
+    ],
+}
+
 # Monday 11 to Sunday 17 January 2027, local midnight to local midnight: the week of the
 # tests' Friday 15 January. No public holiday falls in it in NSW, ACT, Victoria or SA.
 RECORDED_RANGE = (date(2027, 1, 11), date(2027, 1, 18))

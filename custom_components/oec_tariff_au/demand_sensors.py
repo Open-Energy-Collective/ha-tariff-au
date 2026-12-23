@@ -188,9 +188,7 @@ class OecMonthPeakDemandSensor(OecDemandBaseSensor):
             "previous_month_peak": max(
                 (t.previous_month_peak_kw for t in trackers), default=0.0
             ),
-            "current_block_samples": max(
-                (len(t.current_block_samples) for t in trackers), default=0
-            ),
+            "current_block_samples": max((t.pending_samples for t in trackers), default=0),
             "power_entity": self._manager.power_entity_id,
             "demand_recorded_at": self._demand_recorded_at_iso(),
         }

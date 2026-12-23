@@ -221,3 +221,92 @@ def test_block_peak_is_rounded_to_3_decimals():
     tracker.sample(dt(2027, 1, 15, 15, 1), 4.12345, True)
     tracker.flush()
     assert tracker.month_peak_kw == 4.123
+
+
+# daily_window_avg (#35): each day's average over the window; the peak is the highest day.
+
+
+def test_daily_window_avg_averages_the_day_across_blocks():
+    tracker = make_tracker("daily_window_avg")
+    tracker.sample(dt(2027, 1, 15, 17, 0), 2.0, True)
+    tracker.sample(dt(2027, 1, 15, 18, 40), 4.0, True)
+    tracker.sample(dt(2027, 1, 15, 20, 59), 9.0, True)
+    assert tracker.month_peak_kw == 0.0
+    tracker.flush()
+    assert tracker.month_peak_kw == 5.0
+    assert tracker.month_peak_recorded_at == dt(2027, 1, 15, 0, 0)
+
+
+def test_daily_window_avg_keeps_the_day_open_out_of_window():
+    tracker = make_tracker("daily_window_avg")
+    tracker.sample(dt(2027, 1, 15, 17, 0), 8.0, True)
+    tracker.sample(dt(2027, 1, 15, 21, 0), 99.0, False)
+    tracker.sample(dt(2027, 1, 15, 22, 0), 2.0, True)
+    assert tracker.month_peak_kw == 0.0
+    tracker.flush()
+    assert tracker.month_peak_kw == 5.0
+
+
+def test_daily_window_avg_closes_the_day_at_the_first_reading_of_the_next_day():
+    tracker = make_tracker("daily_window_avg")
+    tracker.sample(dt(2027, 1, 15, 17, 0), 6.0, True)
+    tracker.sample(dt(2027, 1, 15, 23, 59), 99.0, False)
+    assert tracker.month_peak_kw == 0.0
+    tracker.sample(dt(2027, 1, 16, 0, 0), 99.0, False)
+    assert tracker.month_peak_kw == 6.0
+    assert tracker.month_peak_recorded_at == dt(2027, 1, 15, 0, 0)
+
+
+def test_daily_window_avg_peak_is_the_highest_day():
+    tracker = make_tracker("daily_window_avg")
+    tracker.sample(dt(2027, 1, 15, 17, 0), 6.0, True)
+    tracker.sample(dt(2027, 1, 16, 17, 0), 3.0, True)
+    tracker.sample(dt(2027, 1, 17, 17, 0), 7.0, True)
+    tracker.sample(dt(2027, 1, 18, 17, 0), 1.0, True)
+    assert tracker.month_peak_kw == 7.0
+    assert tracker.month_peak_recorded_at == dt(2027, 1, 17, 0, 0)
+
+
+def test_daily_window_avg_interrupt_keeps_the_day():
+    tracker = make_tracker("daily_window_avg")
+    tracker.sample(dt(2027, 1, 15, 17, 0), 9.0, True)
+    tracker.interrupt()
+    tracker.sample(dt(2027, 1, 15, 19, 0), 1.0, True)
+    tracker.flush()
+    assert tracker.month_peak_kw == 5.0
+
+
+def test_interrupt_closes_a_30_minute_block():
+    tracker = make_tracker("30min_avg")
+    tracker.sample(dt(2027, 1, 15, 17, 5), 4.0, True)
+    tracker.interrupt()
+    assert tracker.month_peak_kw == 4.0
+    assert tracker.current_block_samples == []
+
+
+def test_daily_window_avg_day_survives_a_restart():
+    tracker = make_tracker("daily_window_avg")
+    tracker.sample(dt(2027, 1, 15, 17, 0), 9.0, True)
+    tracker.interrupt()
+
+    restored = make_tracker("daily_window_avg")
+    restored.restore_state(tracker.save_state())
+    restored.sample(dt(2027, 1, 15, 19, 0), 1.0, True)
+    restored.sample(dt(2027, 1, 16, 0, 0), 0.0, False)
+    assert restored.month_peak_kw == 5.0
+    assert restored.month_peak_recorded_at == dt(2027, 1, 15, 0, 0)
+
+
+def test_daily_window_avg_pending_samples_counts_the_day():
+    tracker = make_tracker("daily_window_avg")
+    tracker.sample(dt(2027, 1, 15, 17, 0), 2.0, True)
+    tracker.sample(dt(2027, 1, 15, 17, 40), 2.0, True)
+    assert tracker.pending_samples == 2
+
+
+def test_restore_without_a_day_starts_none():
+    tracker = make_tracker("daily_window_avg")
+    tracker.restore_state({"month_peak_kw": 1.0})
+    tracker.sample(dt(2027, 1, 15, 17, 0), 3.0, True)
+    tracker.flush()
+    assert tracker.month_peak_kw == 3.0

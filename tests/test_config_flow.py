@@ -317,14 +317,43 @@ async def test_tariff_picker_shows_class_residential_first_then_by_code(hass, ai
     result = await flow.async_step_tariff()
 
     assert list(_picker_labels(result).items()) == [
-        ("3900", "3900 · Residential · Residential Demand"),
-        ("6900", "6900 · Residential · Residential ToU"),
-        ("7200", "7200 · Business · Business ToU"),
-        ("8400", "8400 · Large · Large Demand"),
+        ("3900", "3900 · Residential Demand"),
+        ("6900", "6900 · Residential ToU"),
+        ("7200", "7200 · Business ToU"),
+        ("8400", "8400 · Large Demand"),
         ("9000", "9000 · Community · Future Class"),
         ("0500", "0500 · Old Service"),
         ("1000", "1000 · Unclassed"),
     ]
+
+
+async def test_tariff_picker_shows_the_class_only_when_the_name_lacks_it(hass, aioclient_mock):
+    # United Energy, Ausgrid and Power Water names as tariff-service 0.12.0 serves them.
+    aioclient_mock.get(
+        TARIFFS_URL,
+        json=[
+            {"code": "LVDed", "name": "Dedicated Circuit", "tariff_class": "residential"},
+            {"code": "LVS1R", "name": "Residential Single Rate", "tariff_class": "residential"},
+            {"code": "LVTOU", "name": "Small Business ToU", "tariff_class": "business"},
+            {"code": "EA302", "name": "LV 100-160 MWh", "tariff_class": "business"},
+            {"code": "T2", "name": "Non-residential Tariff", "tariff_class": "business"},
+            {"code": "R9", "name": "RESIDENTIAL flat", "tariff_class": "residential"},
+            {"code": "R8", "name": "Residentially Zoned", "tariff_class": "residential"},
+        ],
+    )
+    flow = _make_flow(hass)
+
+    result = await flow.async_step_tariff()
+
+    assert _picker_labels(result) == {
+        "LVDed": "LVDed · Residential · Dedicated Circuit",
+        "LVS1R": "LVS1R · Residential Single Rate",
+        "LVTOU": "LVTOU · Small Business ToU",
+        "EA302": "EA302 · Business · LV 100-160 MWh",
+        "T2": "T2 · Business · Non-residential Tariff",
+        "R9": "R9 · RESIDENTIAL flat",
+        "R8": "R8 · Residential · Residentially Zoned",
+    }
 
 
 async def test_tariff_picker_stores_the_tariff_code(hass, aioclient_mock):

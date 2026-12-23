@@ -1,6 +1,7 @@
 """Config flow for OEC Tariff integration."""
 
 import logging
+import re
 
 import aiohttp
 import voluptuous as vol
@@ -35,9 +36,14 @@ def _tariff_class(tariff: dict) -> str | None:
 
 
 def _tariff_label(tariff: dict) -> str:
-    """`code · Class · name`, or `code · name` for a tariff with no class."""
+    """`code · Class · name`, or `code · name` when the name already holds the class as a word.
+
+    A tariff with no class is `code · name`. The name is shown as the distributor writes it.
+    """
     tariff_class = _tariff_class(tariff)
-    if tariff_class is None:
+    if tariff_class is None or re.search(
+        rf"\b{re.escape(tariff_class)}\b", tariff["name"], re.IGNORECASE
+    ):
         return f"{tariff['code']} · {tariff['name']}"
     return f"{tariff['code']} · {tariff_class.title()} · {tariff['name']}"
 

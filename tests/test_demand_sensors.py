@@ -76,8 +76,9 @@ def _set_peak(manager, charge, kw, recorded_at=None):
 # --- Monthly Demand Charge --------------------------------------------------
 
 
-async def test_monthly_charge_sums_charges(hass):
-    summer = N72["demand_charges"][0]  # rate 5.454
+async def test_monthly_charge_sums_charges(hass, freezer):
+    freezer.move_to(datetime(2027, 1, 15, 12, 0, tzinfo=ZoneInfo("Australia/Sydney")))
+    summer = N72["demand_charges"][0]  # rate 5.454, billed in its months 11 to 3
     off_peak = {**EVO_023["demand_charges"][2], "rate": 1.0}
     manager = await _manager(hass, N72, charges=[summer, off_peak])
     _set_peak(manager, summer, 4.0)
@@ -99,24 +100,91 @@ async def test_monthly_charge_is_zero_with_no_peak(hass):
     assert sensor.native_value == 0.0
 
 
-async def test_lbad_monthly_charge_keeps_out_of_season_peak_across_reset(hass):
+async def test_lbad_monthly_charge_keeps_out_of_season_peak_across_reset(hass, freezer):
     adelaide = ZoneInfo("Australia/Adelaide")
-    manager = await _manager(hass, LBAD, datetime(2027, 3, 31, 18, 0, tzinfo=adelaide))
-    peak, anytime = LBAD["demand_charges"]
+    manager = await _manager(hass, LBAD_0_12, datetime(2027, 3, 31, 18, 0, tzinfo=adelaide))
+    peak, anytime = LBAD_0_12["demand_charges"]
     _set_peak(manager, peak, 6.0)
     _set_peak(manager, anytime, 2.0)
     manager.cache.async_refresh = AsyncMock()
-    sensor = OecMonthlyDemandChargeSensor(FakeCoordinator(LBAD["demand_charges"]), FakeEntry(), manager)
+    sensor = OecMonthlyDemandChargeSensor(
+        FakeCoordinator(LBAD_0_12["demand_charges"]), FakeEntry(), manager
+    )
 
-    manager._async_sample(datetime(2027, 4, 1, 0, 0, 30, tzinfo=adelaide))
+    reset_at = datetime(2027, 4, 1, 0, 0, 30, tzinfo=adelaide)
+    freezer.move_to(reset_at)
+    manager._async_sample(reset_at)
     await hass.async_block_till_done()
 
-    # Both charges bill on the last 12 months' peak: 6.0 * 10.224 + 2.0 * 1.89.
+    # The peak charge is billed every month (billed_months), so both charges bill on the
+    # last 12 months' peak: 6.0 * 10.224 + 2.0 * 1.89.
     assert sensor.native_value == 65.12
     assert sensor.extra_state_attributes["charges"] == [
         {"period": "peak", "months": [1, 2, 3, 11, 12], "amount": 61.34},
         {"period": "anytime", "months": None, "amount": 3.78},
     ]
+
+
+# billed_months (#36): a charge bills only in its billed months; null means its months.
+
+SUMMER_ROLLING = {
+    **N72["demand_charges"][0],  # months 11 to 3, rate 5.454
+    "peak_period": "rolling_12_months",
+}
+
+
+async def _billed_sensor(hass, freezer, charges, when):
+    freezer.move_to(when)
+    manager = await _manager(hass, N72, charges=charges)
+    sensor = OecMonthlyDemandChargeSensor(FakeCoordinator(charges), FakeEntry(), manager)
+    return manager, sensor
+
+
+async def test_charge_without_billed_months_bills_only_in_its_months(hass, freezer):
+    june = datetime(2027, 6, 10, 12, 0, tzinfo=ZoneInfo("Australia/Sydney"))
+    manager, sensor = await _billed_sensor(hass, freezer, [SUMMER_ROLLING], june)
+    _set_peak(manager, SUMMER_ROLLING, 4.0)
+
+    assert sensor.native_value == 0.0
+    assert sensor.extra_state_attributes["charges"] == [
+        {"period": "peak", "months": [1, 2, 3, 11, 12], "amount": 0.0},
+    ]
+
+
+async def test_null_billed_months_bills_in_its_months(hass, freezer):
+    charge = {**SUMMER_ROLLING, "billed_months": None}
+    january = datetime(2027, 1, 10, 12, 0, tzinfo=ZoneInfo("Australia/Sydney"))
+    manager, sensor = await _billed_sensor(hass, freezer, [charge], january)
+    _set_peak(manager, charge, 4.0)
+
+    assert sensor.native_value == 21.82
+
+
+async def test_billed_months_bill_outside_the_measured_months(hass, freezer):
+    charge = {**SUMMER_ROLLING, "billed_months": list(range(1, 13))}
+    june = datetime(2027, 6, 10, 12, 0, tzinfo=ZoneInfo("Australia/Sydney"))
+    manager, sensor = await _billed_sensor(hass, freezer, [charge], june)
+    _set_peak(manager, charge, 4.0)
+
+    assert sensor.native_value == 21.82
+
+
+async def test_billed_months_exclude_a_measured_month(hass, freezer):
+    charge = {**SUMMER_ROLLING, "billed_months": [11, 12]}
+    january = datetime(2027, 1, 10, 12, 0, tzinfo=ZoneInfo("Australia/Sydney"))
+    manager, sensor = await _billed_sensor(hass, freezer, [charge], january)
+    _set_peak(manager, charge, 4.0)
+
+    assert sensor.native_value == 0.0
+
+
+async def test_charge_with_no_months_bills_every_month(hass, freezer):
+    anytime = {**EVO_023["demand_charges"][2], "rate": 1.0}
+    june = datetime(2027, 6, 10, 12, 0, tzinfo=ZoneInfo("Australia/Sydney"))
+    manager, sensor = await _billed_sensor(hass, freezer, [anytime], june)
+    _set_peak(manager, anytime, 2.0)
+
+    assert sensor.native_value == 2.0
 
 
 # --- Demand Surcharge -------------------------------------------------------

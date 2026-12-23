@@ -72,6 +72,24 @@ def _rate(tracker: ChargeTracker) -> float:
     return tracker.charge.get("rate") or 0.0
 
 
+def _is_billed(tracker: ChargeTracker, now: datetime) -> bool:
+    """Whether the charge is billed in `now`'s month: its `billed_months`, else its `months`.
+
+    A charge with neither is billed every month.
+    """
+    months = tracker.charge.get("billed_months")
+    if months is None:
+        months = tracker.charge.get("months")
+    return months is None or now.month in months
+
+
+def _amount(tracker: ChargeTracker, now: datetime) -> float:
+    """The charge's bill this month: chargeable demand times rate, 0 in a month not billed."""
+    if not _is_billed(tracker, now):
+        return 0.0
+    return tracker.chargeable_demand * _rate(tracker)
+
+
 class DemandStoredData(ExtraStoredData):
     """The demand manager's saved state, kept by RestoreEntity."""
 
@@ -216,17 +234,17 @@ class OecMonthlyDemandChargeSensor(OecDemandBaseSensor):
 
     @property
     def native_value(self) -> float:
-        """Return the sum over charges of chargeable peak times rate."""
-        return round(
-            sum(t.chargeable_demand * _rate(t) for t in self._manager.trackers.values()), 2
-        )
+        """Return the sum over the charges billed this month of chargeable peak times rate."""
+        now = dt_util.now()
+        return round(sum(_amount(t, now) for t in self._manager.trackers.values()), 2)
 
     @property
     def extra_state_attributes(self) -> dict:
-        """Return each charge's amount."""
+        """Return each charge's amount, 0 in a month it is not billed."""
+        now = dt_util.now()
         return {
             "charges": [
-                {**_charge_id(t), "amount": round(t.chargeable_demand * _rate(t), 2)}
+                {**_charge_id(t), "amount": round(_amount(t, now), 2)}
                 for t in self._manager.trackers.values()
             ],
             "demand_recorded_at": self._demand_recorded_at_iso(),

@@ -5,14 +5,14 @@ Real-time Australian network tariff data in Home Assistant, powered by the [Tari
 
 ## Features
 
-- **Current rate** sensor ($/kWh) — updates every 5 minutes
-- **Current period** sensor — peak, off_peak, shoulder, solar_soak
-- **Demand window** enum sensor — `active` or `inactive`, selectable as a dropdown in automation triggers
+- **Current rate** sensor ($/kWh). Updates every 5 minutes.
+- **Current period** sensor. Reads peak, off_peak, shoulder, solar_soak.
+- **Demand window** enum sensor. Reads `active` or `inactive`, selectable as a dropdown in automation triggers.
 - **Daily supply charge** sensor
 - **Demand rate** sensor listing every demand charge, with its windows and method, in a `charges` attribute
-- **Demand charge tracker** — monitors your grid power and calculates peak demand charges, with a `demand_recorded_at` attribute giving the time of the current chargeable peak
-- **Example dashboard card** — `dashboards/demand-card.yaml` shows demand-tracking status at a glance
-- **Config flow UI** — pick your DNSP, tariff, and optionally configure demand tracking
+- **Demand charge tracker**. Monitors your grid power and calculates peak demand charges, with a `demand_recorded_at` attribute giving the time of the current chargeable peak.
+- **Example dashboard card**. `dashboards/demand-card.yaml` shows demand-tracking status at a glance.
+- **Config flow UI**. Pick your DNSP, tariff, and optionally configure demand tracking.
 
 ## Supported DNSPs
 

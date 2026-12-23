@@ -38,7 +38,7 @@ class OecTariffConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._selected_tariff: str = ""
 
     async def async_step_user(self, user_input=None):
-        """Handle the initial step — select DNSP."""
+        """Handle the initial step. Select the DNSP."""
         errors = {}
 
         if user_input is not None:
@@ -120,7 +120,7 @@ class OecTariffConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             )
 
         tariff_options = {
-            t["code"]: f"{t['code']} — {t['name']}" for t in self._tariffs
+            t["code"]: f"{t['code']} · {t['name']}" for t in self._tariffs
         }
 
         return self.async_show_form(

@@ -257,3 +257,40 @@ def test_rate_limited_error_has_ui_text_in_strings_and_translations():
     for name in ("strings.json", "translations/en.json"):
         errors = json.loads((base / name).read_text())["config"]["error"]
         assert errors.get("rate_limited"), name
+
+
+# --- #38: no em dash in user-facing text ---------------------------------------
+
+REPO_DIR = COMPONENT_DIR.parent
+EM_DASH = "\u2014"
+
+
+def _picker_labels(result) -> dict:
+    """The tariff step's options, code to label."""
+    (validator,) = result["data_schema"].schema.values()
+    return dict(validator.container)
+
+
+async def test_tariff_picker_label_has_no_em_dash(hass, aioclient_mock):
+    aioclient_mock.get(TARIFFS_URL, json=[{"code": "3900", "name": "Residential Demand"}])
+    flow = _make_flow(hass)
+
+    result = await flow.async_step_tariff()
+
+    assert _picker_labels(result) == {"3900": "3900 · Residential Demand"}
+
+
+def test_no_em_dash_in_user_facing_text():
+    paths = [
+        REPO_DIR / "README.md",
+        *(COMPONENT_DIR / "oec_tariff_au").glob("*.json"),
+        *(COMPONENT_DIR / "oec_tariff_au" / "translations").glob("*.json"),
+        *COMPONENT_DIR.rglob("*.py"),
+    ]
+    hits = [
+        f"{path.relative_to(REPO_DIR)}:{number}"
+        for path in paths
+        for number, line in enumerate(path.read_text().splitlines(), start=1)
+        if EM_DASH in line
+    ]
+    assert hits == []

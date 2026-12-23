@@ -78,9 +78,9 @@ Current Period reads the period name the tariff service gives, kept as each dist
 | `solar_soak` | A cheap midday window |
 | `saver` | A cheap midday window, the same kind as `solar_soak` (CitiPower, Powercor, United Energy) |
 | `solar_sponge` | A cheap midday window, the same kind as `solar_soak` (SA Power Networks) |
-| `block_1` | The first consumption block |
-| `block_2` | Consumption above the first block |
-| `none` | No single rate is in force |
+| `block_1` | The price for usage up to a set amount, on a block tariff (Endeavour N90). Current Period reads `none` on a block tariff, not this |
+| `block_2` | The price for usage above that amount, on a block tariff |
+| `none` | No single rate applies now. A block tariff reads this, because its price depends on how much has been used |
 
 An automation for the cheap midday window should match all three: `solar_soak`, `saver` and `solar_sponge`.
 

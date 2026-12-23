@@ -294,3 +294,46 @@ def test_no_em_dash_in_user_facing_text():
         if EM_DASH in line
     ]
     assert hits == []
+
+
+# --- #39: the tariff picker shows each tariff's class, residential first -------
+
+
+async def test_tariff_picker_shows_class_residential_first_then_by_code(hass, aioclient_mock):
+    aioclient_mock.get(
+        TARIFFS_URL,
+        json=[
+            {"code": "8400", "name": "Large Demand", "tariff_class": "large"},
+            {"code": "7200", "name": "Business ToU", "tariff_class": "business"},
+            {"code": "3900", "name": "Residential Demand", "tariff_class": "residential"},
+            {"code": "6900", "name": "Residential ToU", "tariff_class": "residential"},
+            {"code": "1000", "name": "Unclassed", "tariff_class": None},
+            {"code": "0500", "name": "Old Service"},
+            {"code": "9000", "name": "Future Class", "tariff_class": "community"},
+        ],
+    )
+    flow = _make_flow(hass)
+
+    result = await flow.async_step_tariff()
+
+    assert list(_picker_labels(result).items()) == [
+        ("3900", "3900 · Residential · Residential Demand"),
+        ("6900", "6900 · Residential · Residential ToU"),
+        ("7200", "7200 · Business · Business ToU"),
+        ("8400", "8400 · Large · Large Demand"),
+        ("9000", "9000 · Community · Future Class"),
+        ("0500", "0500 · Old Service"),
+        ("1000", "1000 · Unclassed"),
+    ]
+
+
+async def test_tariff_picker_stores_the_tariff_code(hass, aioclient_mock):
+    aioclient_mock.get(
+        TARIFFS_URL,
+        json=[{"code": "3900", "name": "Residential Demand", "tariff_class": "residential"}],
+    )
+    flow = _make_flow(hass)
+
+    result = await flow.async_step_tariff()
+
+    assert result["data_schema"]({"tariff": "3900"}) == {"tariff": "3900"}

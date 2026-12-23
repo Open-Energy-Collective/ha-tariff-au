@@ -18,7 +18,7 @@ from .charge_tracker import ChargeTracker
 from .const import CONF_BILLING_DAY, CONF_POWER_ENTITY, DEFAULT_BILLING_DAY, DOMAIN
 from .coordinator import OecTariffCoordinator
 from .demand_manager import DemandManager
-from .demand_windows import window_hours
+from .demand_windows import billing_month_range, window_hours
 from .window_cache import DemandWindowCache
 
 
@@ -72,20 +72,24 @@ def _rate(tracker: ChargeTracker) -> float:
     return tracker.charge.get("rate") or 0.0
 
 
-def _is_billed(tracker: ChargeTracker, now: datetime) -> bool:
-    """Whether the charge is billed in `now`'s month: its `billed_months`, else its `months`.
+def _is_billed(tracker: ChargeTracker, now: datetime, billing_day: int) -> bool:
+    """Whether the charge is billed in the billing month so far.
 
-    A charge with neither is billed every month.
+    True when any calendar month from the billing month's start to `now` is in the charge's
+    `billed_months`, else its `months`. A charge with neither is billed every month.
     """
     months = tracker.charge.get("billed_months")
     if months is None:
         months = tracker.charge.get("months")
-    return months is None or now.month in months
+    if months is None:
+        return True
+    start, _ = billing_month_range(now, billing_day)
+    return start.month in months or now.month in months
 
 
-def _amount(tracker: ChargeTracker, now: datetime) -> float:
+def _amount(tracker: ChargeTracker, now: datetime, billing_day: int) -> float:
     """The charge's bill this month: chargeable demand times rate, 0 in a month not billed."""
-    if not _is_billed(tracker, now):
+    if not _is_billed(tracker, now, billing_day):
         return 0.0
     return tracker.chargeable_demand * _rate(tracker)
 
@@ -236,15 +240,17 @@ class OecMonthlyDemandChargeSensor(OecDemandBaseSensor):
     def native_value(self) -> float:
         """Return the sum over the charges billed this month of chargeable peak times rate."""
         now = dt_util.now()
-        return round(sum(_amount(t, now) for t in self._manager.trackers.values()), 2)
+        day = self._manager.billing_day
+        return round(sum(_amount(t, now, day) for t in self._manager.trackers.values()), 2)
 
     @property
     def extra_state_attributes(self) -> dict:
         """Return each charge's amount, 0 in a month it is not billed."""
         now = dt_util.now()
+        day = self._manager.billing_day
         return {
             "charges": [
-                {**_charge_id(t), "amount": round(_amount(t, now), 2)}
+                {**_charge_id(t), "amount": round(_amount(t, now, day), 2)}
                 for t in self._manager.trackers.values()
             ],
             "demand_recorded_at": self._demand_recorded_at_iso(),

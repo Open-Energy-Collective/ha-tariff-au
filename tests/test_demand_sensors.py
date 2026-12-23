@@ -178,6 +178,50 @@ async def test_billed_months_exclude_a_measured_month(hass, freezer):
     assert sensor.native_value == 0.0
 
 
+async def _billed_sensor_on_billing_day(hass, freezer, charges, when, billing_day):
+    freezer.move_to(when)
+    await hass.config.async_set_time_zone(N72["timezone"])
+    cache = DemandWindowCache(hass, windows_coordinator(N72), ENTRY_ID, billing_day)
+    manager = DemandManager(hass, POWER, cache, charges, billing_day)
+    sensor = OecMonthlyDemandChargeSensor(FakeCoordinator(charges), FakeEntry(), manager)
+    return manager, sensor
+
+
+async def test_billing_month_started_in_season_bills_after_the_calendar_month_ends(
+    hass, freezer
+):
+    # Billing day 15: the month 15 March to 15 April holds March, so the summer charge
+    # (months 11 to 3) is billed on 5 April for the peak measured in March.
+    summer = N72["demand_charges"][0]  # rate 5.454
+    april_5 = datetime(2027, 4, 5, 12, 0, tzinfo=ZoneInfo("Australia/Sydney"))
+    manager, sensor = await _billed_sensor_on_billing_day(hass, freezer, [summer], april_5, 15)
+    _set_peak(manager, summer, 4.0, datetime(2027, 3, 20, 17, 0, tzinfo=ZoneInfo("Australia/Sydney")))
+
+    assert sensor.native_value == 21.82
+    assert sensor.extra_state_attributes["charges"][0]["amount"] == 21.82
+
+
+async def test_billing_month_entirely_out_of_season_is_not_billed(hass, freezer):
+    summer = N72["demand_charges"][0]
+    may_5 = datetime(2027, 5, 5, 12, 0, tzinfo=ZoneInfo("Australia/Sydney"))
+    manager, sensor = await _billed_sensor_on_billing_day(hass, freezer, [summer], may_5, 15)
+    _set_peak(manager, summer, 4.0)
+
+    assert sensor.native_value == 0.0
+
+
+async def test_billing_month_starting_before_the_season_bills_once_it_starts(hass, freezer):
+    summer = N72["demand_charges"][0]
+    sydney = ZoneInfo("Australia/Sydney")
+    oct_20 = datetime(2026, 10, 20, 12, 0, tzinfo=sydney)
+    manager, sensor = await _billed_sensor_on_billing_day(hass, freezer, [summer], oct_20, 15)
+    _set_peak(manager, summer, 4.0)
+    assert sensor.native_value == 0.0
+
+    freezer.move_to(datetime(2026, 11, 2, 12, 0, tzinfo=sydney))
+    assert sensor.native_value == 21.82
+
+
 async def test_charge_with_no_months_bills_every_month(hass, freezer):
     anytime = {**EVO_023["demand_charges"][2], "rate": 1.0}
     june = datetime(2027, 6, 10, 12, 0, tzinfo=ZoneInfo("Australia/Sydney"))

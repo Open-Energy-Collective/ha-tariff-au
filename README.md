@@ -110,7 +110,7 @@ Samples every 30 seconds. Each demand charge on the tariff is measured on its ow
 | Demand Rate | Highest rate among the charges billed now, `0.0` when none is. The `charges` attribute lists every charge. |
 | Demand Window | `active` when any charge's window covers now. `active_charges` lists which. |
 | Month Peak Demand | Highest chargeable peak across the charges. `charges` gives each charge's peak. |
-| Monthly Demand Charge | Sum over the charges billed this month of chargeable peak times rate. A charge is billed in its `billed_months`, else in the months it is measured. `charges` gives each amount, `0` in a month it is not billed. |
+| Monthly Demand Charge | Sum over the charges billed this billing month of chargeable peak times rate. A charge is billed when the billing month so far touches its `billed_months`, else the months it is measured. `charges` gives each amount, `0` in a billing month it is not billed. |
 | Demand Surcharge | Sum over the charges with a recorded peak and window hours this month of rate divided by that charge's window hours in the billing month. While tariff-service has not yet published the next financial year and the billing month crosses 1 July, `partial_month` is `true` and the surcharge is unknown once any charge has a recorded peak (`0.0` while none has). |
 
 Charges that bill the highest of the last 12 months (`rolling_12_months`) use that peak. Charges in kVA are measured from your kW sensor as a stand-in, so they read low, and their `charges` entry carries `"measured_as": "kW"`.

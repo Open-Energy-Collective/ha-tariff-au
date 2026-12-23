@@ -204,12 +204,14 @@ whenever a sample changes a peak, the set of trackers or the last reset, through
 tariff-service outage too.
 - Month Peak Demand is the highest chargeable demand across the charges, in kW.
 - Monthly Demand Charge is the sum, over the charges billed this month, of chargeable demand
-  times rate, rounded to cents. A charge is billed when the month of now, in HA's configured
-  time zone, is in its `billed_months`, else in its `months`; a charge with neither is billed
-  every month. The `charges` attribute gives a charge not billed this month the amount `0.0`.
-  Check: 5.0 kW at 10 $/kW plus 2.0 kW at 5 $/kW gives `60.00`; a 4.0 kW peak at 5.454 $/kW
-  on a charge with `months` 11 to 3 gives `0.00` in June with `billed_months` null, and
-  `21.82` with `billed_months` 1 to 12.
+  times rate, rounded to cents. A charge is billed when any calendar month from the start of
+  the billing month holding now (rule 3.6) to now, in HA's configured time zone, is in its
+  `billed_months`, else in its `months`; a charge with neither is billed every month. The
+  `charges` attribute gives a charge not billed this month the amount `0.0`.
+  Check: 5.0 kW at 10 $/kW plus 2.0 kW at 5 $/kW gives `60.00`. A 4.0 kW peak at 5.454 $/kW
+  on a charge with `months` 11 to 3 and `billed_months` null gives `0.00` in June and `21.82`
+  with `billed_months` 1 to 12; with billing day 15 it gives `21.82` on 5 April (the billing
+  month began on 15 March) and `0.00` on 5 May.
 - Demand Surcharge is the sum, over charges with a chargeable demand above 0 and cached
   windows, of rate divided by that charge's window hours in the cached month, rounded to 5
   decimals. While the month holding now is partial

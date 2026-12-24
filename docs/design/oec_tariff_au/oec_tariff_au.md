@@ -4,7 +4,7 @@ Intended design, for human readers. The specs cited below govern.
 
 Drawn from: [functional design §1](../../spec/oec_tariff_au/functional-design.md#1-overview), [§2](../../spec/oec_tariff_au/functional-design.md#2-data-model), [§3](../../spec/oec_tariff_au/functional-design.md#3-business-rules), [§4](../../spec/oec_tariff_au/functional-design.md#4-api-specification)
 
-Checked against `feat/1.5.0` `54d45f6` on 2026-12-23.
+Checked against `dev/1.6.0` `b2c1fcd` on 2026-12-24.
 
 ## 1. The integration reads tariff-service and one power entity, and serves sensors
 
@@ -25,7 +25,7 @@ flowchart LR
   PE["Power entity"] -->|every 30 s| DM["Demand manager"]
   WC -->|charges and windows| DM
   DM <-->|tracker state| RS[("RestoreEntity data")]
-  CO --> TSN["Tariff sensors"]
+  CO --> TSN["Tariff and export sensors"]
   WC --> DW["Demand Window"]
   DM --> DS["Demand sensors"]
 ```
@@ -76,12 +76,12 @@ flowchart TD
 
 ## 4. Availability follows each entity's own source
 
-Tariff sensors depend on tariff-service; Demand Window on the cached months; demand sensors
-on neither ([rules 3.16 to 3.18](../../spec/oec_tariff_au/functional-design.md#entities-and-availability)).
+Tariff sensors and the export sensors depend on tariff-service; Demand Window on the cached
+months; demand sensors on neither ([rules 3.16 to 3.18 and 3.20](../../spec/oec_tariff_au/functional-design.md#entities-and-availability)).
 
 ```mermaid
 stateDiagram-v2
-  state "Tariff sensors" as TSN {
+  state "Tariff and export sensors" as TSN {
     [*] --> Unavailable
     Unavailable --> Available: tariff-service answered
     Available --> Unavailable: update failed

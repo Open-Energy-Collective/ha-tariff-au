@@ -116,8 +116,8 @@ Before a release PR merges, its tip is installed on the HA instance by hand for 
 
 1. `.venv/bin/python -m pytest tests/ -v`: all pass.
 2. On the HA instance, fetch the release branch:
-   `git clone --depth 1 --branch feat/X.Y.Z https://github.com/Open-Energy-Collective/ha-tariff-au.git`,
-   or its archive `https://github.com/Open-Energy-Collective/ha-tariff-au/archive/refs/heads/feat/X.Y.Z.tar.gz`.
+   `git clone --depth 1 --branch dev/X.Y.Z https://github.com/Open-Energy-Collective/ha-tariff-au.git`,
+   or its archive `https://github.com/Open-Energy-Collective/ha-tariff-au/archive/refs/heads/dev/X.Y.Z.tar.gz`.
 3. Copy `/config/custom_components/oec_tariff_au` to a backup outside `custom_components/`.
 4. Replace `/config/custom_components/oec_tariff_au` with the fetched `custom_components/oec_tariff_au`.
 5. `ha core restart`.

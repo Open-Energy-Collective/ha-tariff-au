@@ -477,6 +477,58 @@ async def test_month_peak_sensor_restores_a_1_2_blob_onto_the_first_charge(hass)
         await sensor.async_will_remove_from_hass()
 
 
+async def test_month_peak_sensor_starts_measuring_after_a_damaged_restore(hass):
+    """#46: unreadable saved times are dropped and the manager starts."""
+    summer = N72["demand_charges"][0]
+    state = {
+        "month_peak_kw": 6.75,
+        "month_peak_recorded_at": "not-a-time",
+        "monthly_peaks_12": [[5.5, "not-a-time"]],
+        "last_reset": "not-a-time",
+        "day_start": "not-a-time",
+    }
+    saved_data = {
+        "version": 2,
+        "last_reset": "not-a-time",
+        "trackers": [{"period": summer["period"], "months": summer["months"], "state": state}],
+    }
+    mock_restore_cache_with_extra_data(
+        hass, [(State("sensor.month_peak_demand", "6.75"), saved_data)]
+    )
+    manager = await _manager(hass, N72)
+    sensor = await _added_month_peak(hass, manager)
+    try:
+        assert manager._unsub_timer is not None
+        tracker = manager.trackers[charge_key(summer)]
+        assert tracker.month_peak_kw == 6.75
+        assert tracker.month_peak_recorded_at is None
+        assert manager.last_reset is None
+    finally:
+        await sensor.async_will_remove_from_hass()
+
+
+async def test_month_peak_sensor_starts_when_the_restore_raises(hass, caplog):
+    """#46: a restore failure is logged and measurement starts."""
+    order = []
+    manager = await _manager(hass, N72)
+
+    def _raise(data):
+        raise ValueError("unreadable")
+
+    manager.restore_state = _raise
+    manager.start = lambda: order.append("start")
+    manager.stop = lambda: None
+    mock_restore_cache_with_extra_data(
+        hass, [(State("sensor.month_peak_demand", "1.0"), {"month_peak_kw": 1.0})]
+    )
+
+    sensor = await _added_month_peak(hass, manager)
+    await sensor.async_will_remove_from_hass()
+
+    assert order == ["start"]
+    assert "Demand restore data could not be read" in caplog.text
+
+
 async def test_month_peak_sensor_restores_before_starting(hass):
     order = []
     manager = await _manager(hass, N72)

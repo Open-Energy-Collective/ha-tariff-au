@@ -45,6 +45,7 @@ from custom_components.oec_tariff_au.sensor import (
     OecDailySupplyChargeSensor,
     OecDemandRateSensor,
     OecDemandWindowStatusSensor,
+    OecExportRateSensor,
 )
 from custom_components.oec_tariff_au.window_cache import DemandWindowCache
 
@@ -323,3 +324,162 @@ def test_rate_sensor_available_with_an_answer():
     coordinator.last_update_success = True
 
     assert OecCurrentRateSensor(coordinator, FakeEntry()).available is True
+
+
+# --- Export Credit and Export Charge (#48) ------------------------------------
+
+# Energex 96200 and Ausgrid EA029 `export` entries, verbatim from the tariff detail (2026-12-24).
+EXPORT_96200 = {
+    "credit_rate": 0.12195,
+    "credit_window_start": "17:00",
+    "credit_window_end": "20:00",
+    "credit_season_months": [11, 12, 1, 2, 3],
+    "charge_rate": 0.0221,
+    "charge_window_start": "11:00",
+    "charge_window_end": "13:00",
+    "charge_season_months": [4, 5, 6, 7, 8, 9, 10],
+    "free_threshold_kwh": None,
+    "days": "all",
+    "free_threshold_period": None,
+    "free_threshold_rollover": None,
+    "public_holidays": None,
+}
+EXPORT_EA029 = {
+    "credit_rate": 0.03855,
+    "credit_window_start": "16:00",
+    "credit_window_end": "21:00",
+    "credit_season_months": None,
+    "charge_rate": 0.01232,
+    "charge_window_start": "10:00",
+    "charge_window_end": "15:00",
+    "charge_season_months": None,
+    "free_threshold_kwh": 6.85,
+    "days": "all",
+    "free_threshold_period": "day",
+    "free_threshold_rollover": "billing_period",
+    "public_holidays": None,
+}
+
+
+def _export_now(credit=None, charge=None):
+    """A current-rate `export` object, as served for 96200."""
+    return {
+        "credit_rate": credit,
+        "charge_rate": charge,
+        "free_threshold_kwh": None,
+        "free_threshold_period": None,
+        "free_threshold_rollover": None,
+    }
+
+
+def _export_sensors(rate, detail=None):
+    detail = {"export": [EXPORT_96200]} if detail is None else detail
+    coordinator = FakeCoordinator(rate=rate, detail=detail)
+    return (
+        OecExportRateSensor(coordinator, FakeEntry(), "credit"),
+        OecExportRateSensor(coordinator, FakeEntry(), "charge"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("export", "credit", "charge"),
+    [
+        (_export_now(credit=0.12195), 0.12195, 0.0),
+        (_export_now(charge=0.0221), 0.0, 0.0221),
+        (_export_now(), 0.0, 0.0),
+        (_export_now(credit=0.1, charge=0.02), 0.1, 0.02),
+        (_export_now(credit=0), 0.0, 0.0),
+    ],
+)
+def test_export_sensors_state_the_rate_in_force_or_zero(export, credit, charge):
+    credit_sensor, charge_sensor = _export_sensors({"rate": 0.3, "export": export})
+    assert credit_sensor.native_value == credit
+    assert charge_sensor.native_value == charge
+
+
+@pytest.mark.parametrize(
+    "rate",
+    [
+        {"rate": 0.3, "export": None},
+        {"rate": 0.3},
+        {"rate": 0.3, "export": "abc"},
+        {"rate": 0.3, "export": {"credit_rate": "abc", "charge_rate": True}},
+        {"rate": 0.3, "export": {"credit_rate": float("nan"), "charge_rate": [0.1]}},
+    ],
+)
+def test_export_sensors_are_unknown_without_a_readable_rate(rate):
+    credit_sensor, charge_sensor = _export_sensors(rate)
+    assert credit_sensor.native_value is None
+    assert charge_sensor.native_value is None
+
+
+def test_export_sensors_are_unknown_before_the_first_answer():
+    credit_sensor, charge_sensor = _export_sensors({})
+    credit_sensor.coordinator.data = None
+    credit_sensor.coordinator.last_update_success = True
+    assert credit_sensor.native_value is None
+    assert charge_sensor.native_value is None
+    assert credit_sensor.extra_state_attributes == {"terms": []}
+    assert credit_sensor.available is False
+
+
+def test_export_credit_terms_list_the_credit_windows():
+    credit_sensor, _ = _export_sensors({}, {"export": [EXPORT_96200, EXPORT_EA029]})
+    assert credit_sensor.extra_state_attributes == {
+        "terms": [
+            {
+                "rate": 0.12195,
+                "start": "17:00",
+                "end": "20:00",
+                "months": [11, 12, 1, 2, 3],
+                "days": "all",
+                "public_holidays": None,
+            },
+            {
+                "rate": 0.03855,
+                "start": "16:00",
+                "end": "21:00",
+                "months": None,
+                "days": "all",
+                "public_holidays": None,
+            },
+        ]
+    }
+
+
+def test_export_charge_terms_list_the_charge_windows_and_the_allowance():
+    _, charge_sensor = _export_sensors({}, {"export": [EXPORT_EA029]})
+    assert charge_sensor.extra_state_attributes == {
+        "terms": [
+            {
+                "rate": 0.01232,
+                "start": "10:00",
+                "end": "15:00",
+                "months": None,
+                "days": "all",
+                "public_holidays": None,
+                "free_threshold_kwh": 6.85,
+                "free_threshold_period": "day",
+                "free_threshold_rollover": "billing_period",
+            }
+        ]
+    }
+
+
+@pytest.mark.parametrize("export", [None, "abc", [EXPORT_96200, "abc", None]])
+def test_export_terms_skip_what_is_not_an_entry(export):
+    credit_sensor, _ = _export_sensors({}, {"export": export})
+    terms = credit_sensor.extra_state_attributes["terms"]
+    assert len(terms) == (1 if isinstance(export, list) else 0)
+
+
+@pytest.mark.parametrize(("index", "name"), [(0, "Export Credit"), (1, "Export Charge")])
+def test_export_sensor_keeps_long_term_statistics(hass, caplog, index, name):
+    sensor = _export_sensors({"rate": 0.3, "export": _export_now(0.1, 0.02)})[index]
+    assert sensor.name == name
+    assert sensor.native_unit_of_measurement == "$/kWh"
+    assert sensor.suggested_display_precision == 5
+    assert sensor.state_class == SensorStateClass.MEASUREMENT
+    assert sensor.device_class is None
+    assert sensor.unique_id == f"test_entry_export_{name.split()[1].lower()}"
+    _assert_state_class_valid(hass, caplog, sensor, f"sensor.export_{index}")

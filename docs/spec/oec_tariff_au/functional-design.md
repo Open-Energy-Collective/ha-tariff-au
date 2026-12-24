@@ -64,6 +64,21 @@ The Store is deleted when the entry is deleted.
 the cached or detail rate. A blob without `version` is a single-tracker blob and restores
 onto one charge (rule 3.12).
 
+Restore takes what it can read; a value it cannot read counts as not saved:
+
+- a time that is not ISO with a UTC offset (`last_reset`, `month_peak_recorded_at`,
+  `day_start`, a `monthly_peaks_12` time) is null. A peak whose time is dropped keeps its kW;
+- `month_peak_kw` or `previous_month_peak_kw` that is not a finite number of at least 0 is 0;
+- a `monthly_peaks_12` entry whose kW is not such a number is dropped, and a
+  `monthly_peaks_12` that is not a list is empty;
+- an open day restores only when `day_start` is readable, `day_sum` is such a number and
+  `day_count` is a whole number of at least 0;
+- a `trackers` entry whose `period` is not text, or whose `months` is neither null nor a list
+  of whole numbers, is skipped; a `trackers` that is not a list restores no tracker.
+
+Month Peak Demand starts the manager whatever the restore data holds; a restore that still
+fails is logged as an error and measurement starts from what was restored before it.
+
 ## 3. Business Rules
 
 ### Setup and refresh
@@ -168,6 +183,10 @@ month's peak. A single-tracker restore blob goes to the first detail charge the 
 now, else the first detail charge; it is dropped when no detail charge has a tracker.
 Check: readings 4.0 and 6.0 kW in one block give 5.0 (`30min_avg`) or 6.0 (`30min_max`).
 
+A `measurement_method` outside the table is measured as `30min_avg`, with one warning per
+tracker per such method, naming the method and the charge key. An absent or null method is
+the default and is not warned.
+
 3.13 **Billing reset.** At the first sample on or after midnight of `billing_day` in HA's configured time zone, each
 tracker closes its pending block and any open day, records its peak as the previous month's and in its 12-month history, and
 starts at 0. On a first sample with no restored `last_reset`, this closes a 0 kW month into
@@ -208,6 +227,10 @@ tariff-service outage too.
   the billing month holding now (rule 3.6) to now, in HA's configured time zone, is in its
   `billed_months`, else in its `months`; a charge with neither is billed every month. The
   `charges` attribute gives a charge not billed this month the amount `0.0`.
+  HA's configured time zone governs the billed month, as it governs the billing month and
+  the billing reset (rules 3.6 and 3.13). Demand Rate follows `/calculate/current-rate`,
+  which lists the charges in force by the date on the tariff's clock. Where HA's zone is
+  not the distributor's, the two can differ between the two midnights at a month start.
   Check: 5.0 kW at 10 $/kW plus 2.0 kW at 5 $/kW gives `60.00`. A 4.0 kW peak at 5.454 $/kW
   on a charge with `months` 11 to 3 and `billed_months` null gives `0.00` in June and `21.82`
   with `billed_months` 1 to 12; with billing day 15 it gives `21.82` on 5 April (the billing
@@ -219,8 +242,34 @@ tariff-service outage too.
   does. Check: 10 $/kW over 100 window hours gives `0.1`.
 
 3.19 **Entity set.** The entity set is fixed at setup from the detail then held: a tariff
-that gains demand charges creates their entities at the next reload. Any options change
+that gains demand charges or export terms creates their entities at the next reload. Any options change
 (power entity or billing day) writes the entry data and reloads the entry.
+
+3.20 **Export sensors.** Export Credit exists when any `export` entry of the detail at setup
+has a `credit_rate` that is a finite number, and Export Charge when any has such a
+`charge_rate`. A tariff with a charge and no credit (SA Power Networks RSR) has Export Charge
+only. Their availability is that of the tariff sensors (rule 3.16).
+Both are in `$/kWh` and positive: Export Credit is paid to the household per exported kWh,
+Export Charge is paid by it.
+
+| `export` on `/calculate/current-rate` | Export Credit | Export Charge |
+|---|---|---|
+| an object | `credit_rate` | `charge_rate` |
+| an object, the rate null (outside its window or season) | `0.0` | `0.0` |
+| null, absent or not an object | unknown | unknown |
+| an object, the rate neither null nor a finite number | unknown | unknown |
+
+On a tariff with a free export allowance, Export Charge is the rate above the allowance,
+whether or not the allowance is used up. Each sensor's `terms` attribute lists one entry per
+detail `export` entry, empty when no detail is held:
+
+| Sensor | `terms` fields | Detail `export[]` fields |
+|---|---|---|
+| Export Credit | `rate`, `start`, `end`, `months`, `days`, `public_holidays` | `credit_rate`, `credit_window_start`, `credit_window_end`, `credit_season_months`, `days`, `public_holidays` |
+| Export Charge | the same six, then `free_threshold_kwh`, `free_threshold_period`, `free_threshold_rollover` | `charge_rate`, `charge_window_start`, `charge_window_end`, `charge_season_months`, `days`, `public_holidays`, and the three `free_threshold_*` fields |
+
+Check (Energex 96200): 18:00 on 24 December gives Export Credit `0.12195` and Export Charge
+`0.0`; 12:00 on 24 July gives `0.0` and `0.0221`; 12:00 on 24 December gives `0.0` and `0.0`.
 
 ## 4. API Specification
 
@@ -230,15 +279,15 @@ that gains demand charges creates their entities at the next reload. Any options
 |---|---|
 | `GET /dnsps` | DNSP list (config flow) and the DNSP's `timezone` |
 | `GET /tariffs/<dnsp>` | tariff list (config flow): `code`, `name`, `tariff_class` |
-| `GET /tariffs/<dnsp>/<tariff>` | tariff detail: `daily_supply_charge`, `demand_charges` with `measurement_method` and `billed_months` (coordinator and config flow) |
-| `GET /calculate/current-rate?dnsp&tariff&datetime` | the rate now, its period, the `demand_charges` in force |
+| `GET /tariffs/<dnsp>/<tariff>` | tariff detail: `daily_supply_charge`, `demand_charges` with `measurement_method` and `billed_months`, `export` terms (coordinator and config flow) |
+| `GET /calculate/current-rate?dnsp&tariff&datetime` | the rate now, its period, the `demand_charges` in force, the `export` rates in force |
 | `GET /calculate/demand-windows?dnsp&tariff&start&end` | per-charge windows for a range; needs 0.10.0 or later |
 
 Every request has a 10 s timeout and honours the shared backoff (rule 3.5).
 
 ### Served (Home Assistant, internal)
 
-One device per entry, `Tariff (<dnsp>/<tariff>)`, holding the sensors of rules 3.16 to 3.18.
+One device per entry, `Tariff (<dnsp>/<tariff>)`, holding the sensors of rules 3.16 to 3.18 and 3.20.
 The config flow has three steps: DNSP, tariff, and the optional power entity and billing
 day. The tariff step labels each tariff `code · Class · name`, or `code · name` when the
 tariff has no class or its name holds the class as a whole word in any case; the name is
@@ -271,7 +320,7 @@ custom_components/oec_tariff_au/
 ├── demand_windows.py   pure: charge keys, window membership, billing month
 ├── charge_tracker.py   pure: one charge's blocks and peaks
 ├── demand_manager.py   30 s sampling, billing reset, restore
-├── sensor.py           tariff sensors, Demand Window
+├── sensor.py           tariff sensors, Demand Window, export sensors
 ├── demand_sensors.py   demand sensors
 ├── manifest.json       integration metadata and version
 ├── strings.json        config flow and entity strings
@@ -289,9 +338,14 @@ enforces it.
   Carrier: the Month Peak Demand sensor's RestoreEntity extra data. Consumer: the demand
   manager's restore. A blob without them restores with no open day; 1.4.0 reads a blob
   holding them and ignores them.
+- **Restore data, state version 2:** no key added or changed. Restore drops a value it cannot
+  read (section 2) instead of failing before measurement starts.
 - **Store, version 1:** unchanged. Load drops a month or `fetched_at` it cannot read (section
   2) instead of failing setup.
 - **tariff-service API:** needs 0.10.0 or later. Newly read, each optional: `tariff_class` on
   the tariff list, and from 0.12.0 `billed_months` and the `measurement_method` value
   `daily_window_avg`. A tariff without `tariff_class` is shown without a class; a charge
-  without `billed_months` bills in its `months`.
+  without `billed_months` bills in its `months`. From 1.6.0, also optional: `export` on the
+  tariff detail and on `/calculate/current-rate`. A tariff without them has no export
+  sensors. Export terms with no window (`charge_window_start` null) apply all day, so the
+  rate is in force at every instant.

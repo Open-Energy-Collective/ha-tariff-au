@@ -8,6 +8,10 @@ from .demand_windows import ChargeKey
 
 _LOGGER = logging.getLogger(__name__)
 
+KNOWN_METHODS = frozenset(
+    {"30min_avg", "30min_max", "rolling_12month_max", "monthly_peak", "daily_window_avg"}
+)
+
 
 def saved_time(value: object) -> datetime | None:
     """A saved ISO time with a UTC offset; anything else counts as not saved."""
@@ -46,10 +50,27 @@ class ChargeTracker:
         self.day_start: datetime | None = None
         self.day_sum: float = 0.0
         self.day_count: int = 0
+        self._warned_method: object = None
+        self._warn_unknown_method()
 
     def update_charge(self, charge: dict) -> None:
         """Replace the charge definition (rate, method, period)."""
         self.charge = charge
+        self._warn_unknown_method()
+
+    def _warn_unknown_method(self) -> None:
+        """Warn once per unknown method; it is measured as 30min_avg."""
+        method = self.charge.get("measurement_method")
+        if method is None or method == self._warned_method:
+            return
+        if isinstance(method, str) and method in KNOWN_METHODS:
+            return
+        self._warned_method = method
+        _LOGGER.warning(
+            "Demand charge %s has unknown measurement method %r; measuring it as 30min_avg",
+            self.key,
+            method,
+        )
 
     @staticmethod
     def _get_block_start(now: datetime) -> datetime:

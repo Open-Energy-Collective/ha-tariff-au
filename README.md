@@ -10,6 +10,7 @@ Real-time Australian network tariff data in Home Assistant, powered by the [Tari
 - **Demand window** enum sensor. Reads `active` or `inactive`, selectable as a dropdown in automation triggers.
 - **Daily supply charge** sensor
 - **Demand rate** sensor listing every demand charge, with its windows and method, in a `charges` attribute
+- **Export credit** and **export charge** sensors ($/kWh) for two-way tariffs, with the export windows in a `terms` attribute
 - **Demand charge tracker**. Monitors your grid power and calculates peak demand charges, with a `demand_recorded_at` attribute giving the time of the current chargeable peak.
 - **Example dashboard card**. `dashboards/demand-card.yaml` shows demand-tracking status at a glance.
 - **Config flow UI**. Pick your DNSP, tariff, and optionally configure demand tracking.
@@ -63,6 +64,17 @@ Entity IDs follow the pattern `sensor.tariff_{dnsp}_{tariff}_{name}`. For exampl
 | `sensor.tariff_energex_3900_demand_rate` | $/kW/month | Highest rate among the demand charges billed now |
 | `sensor.tariff_energex_3900_tariff_name` | - | Human-readable tariff name |
 | `sensor.tariff_energex_3900_demand_window` | - | Whether demand is being measured: `active`, `inactive` |
+
+### Export Sensors (two-way tariffs)
+
+Created when the tariff lists export terms, such as Energex 96200 or Ausgrid EA029.
+
+| Entity | Unit | Description |
+|--------|------|-------------|
+| `sensor.tariff_energex_96200_export_credit` | $/kWh | Credit paid per kWh exported now, `0.0` outside the credit window |
+| `sensor.tariff_energex_96200_export_charge` | $/kWh | Charge per kWh exported now, `0.0` outside the charge window |
+
+Both follow the 5-minute rate update, so a price changes at the first update after its window opens or closes. Each carries a `terms` attribute with the window's `rate`, `start`, `end`, `months`, `days` and `public_holidays`. On a tariff with a free export allowance, Export Charge states the rate above the allowance, and its `terms` add `free_threshold_kwh`, `free_threshold_period` and `free_threshold_rollover`. The integration does not yet count your exports against the allowance.
 
 ### Period names
 

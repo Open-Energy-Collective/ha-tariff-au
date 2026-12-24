@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from custom_components.oec_tariff_au.charge_tracker import ChargeTracker
 
 AEST = timezone(timedelta(hours=10))
@@ -310,3 +312,92 @@ def test_restore_without_a_day_starts_none():
     tracker.sample(dt(2027, 1, 15, 17, 0), 3.0, True)
     tracker.flush()
     assert tracker.month_peak_kw == 3.0
+
+
+# Saved values that cannot be read as an ISO time with a UTC offset (#46).
+DAMAGED_TIMES = ["not-a-time", "2026-13-45T99:00:00+10:00", "2026-07-20T18:00:00", 20260720, ["x"]]
+# Saved values that cannot be read as a finite number of at least 0 (#46).
+DAMAGED_NUMBERS = ["abc", None, True, float("nan"), float("inf"), -1.0, [4.2]]
+
+
+@pytest.mark.parametrize("damaged", DAMAGED_TIMES)
+def test_restore_damaged_peak_time_keeps_the_peak_without_a_time(damaged):
+    tracker = make_tracker()
+    tracker.restore_state({"month_peak_kw": 4.2, "month_peak_recorded_at": damaged})
+    assert tracker.month_peak_kw == 4.2
+    assert tracker.month_peak_recorded_at is None
+
+
+@pytest.mark.parametrize("damaged", DAMAGED_TIMES)
+def test_restore_damaged_last_reset_counts_as_not_saved(damaged):
+    tracker = make_tracker()
+    tracker.restore_state({"month_peak_kw": 4.2, "last_reset": damaged})
+    assert tracker.month_peak_kw == 4.2
+    assert tracker.last_reset is None
+
+
+@pytest.mark.parametrize("damaged", DAMAGED_TIMES)
+def test_restore_damaged_history_time_keeps_the_month_without_a_time(damaged):
+    tracker = make_tracker()
+    tracker.restore_state(
+        {"monthly_peaks_12": [[5.5, damaged], [6.0, "2026-05-01T00:00:00+10:00"]]}
+    )
+    assert tracker.monthly_peaks_12 == [(5.5, None), (6.0, dt(2026, 5, 1, 0, 0))]
+
+
+# [4.2] is left out: as a history entry it is a readable `[kW]`.
+@pytest.mark.parametrize("damaged", [n for n in DAMAGED_NUMBERS if not isinstance(n, list)])
+def test_restore_damaged_history_peak_drops_the_month(damaged):
+    tracker = make_tracker(peak_period="rolling_12_months")
+    tracker.restore_state({"monthly_peaks_12": [damaged, [damaged, None], [], 6.0]})
+    assert tracker.monthly_peaks_12 == [(6.0, None)]
+    assert tracker.chargeable_demand == 6.0
+
+
+@pytest.mark.parametrize("damaged", ["abc", 7, {"a": 1}, None])
+def test_restore_history_that_is_not_a_list_counts_as_not_saved(damaged):
+    tracker = make_tracker()
+    tracker.restore_state({"month_peak_kw": 4.2, "monthly_peaks_12": damaged})
+    assert tracker.monthly_peaks_12 == []
+    assert tracker.month_peak_kw == 4.2
+
+
+@pytest.mark.parametrize("damaged", DAMAGED_NUMBERS)
+def test_restore_damaged_peaks_start_at_zero_and_measure(damaged):
+    tracker = make_tracker()
+    tracker.restore_state({"month_peak_kw": damaged, "previous_month_peak_kw": damaged})
+    assert tracker.month_peak_kw == 0.0
+    assert tracker.previous_month_peak_kw == 0.0
+    tracker.sample(dt(2026, 7, 22, 17, 0), 2.5, True)
+    tracker.flush()
+    assert tracker.month_peak_kw == 2.5
+
+
+@pytest.mark.parametrize("damaged", DAMAGED_TIMES)
+def test_restore_damaged_day_start_restores_no_open_day(damaged):
+    tracker = make_tracker("daily_window_avg")
+    tracker.restore_state({"day_start": damaged, "day_sum": 9.0, "day_count": 1})
+    assert (tracker.day_start, tracker.day_sum, tracker.day_count) == (None, 0.0, 0)
+    tracker.sample(dt(2027, 1, 15, 17, 0), 3.0, True)
+    tracker.flush()
+    assert tracker.month_peak_kw == 3.0
+
+
+@pytest.mark.parametrize(
+    ("day_sum", "day_count"),
+    [("abc", 1), (9.0, "abc"), (9.0, 1.5), (9.0, -1), (9.0, True), (float("nan"), 1), (None, 1)],
+)
+def test_restore_damaged_day_totals_restore_no_open_day(day_sum, day_count):
+    tracker = make_tracker("daily_window_avg")
+    tracker.restore_state(
+        {"day_start": "2027-01-15T00:00:00+10:00", "day_sum": day_sum, "day_count": day_count}
+    )
+    assert (tracker.day_start, tracker.day_sum, tracker.day_count) == (None, 0.0, 0)
+
+
+@pytest.mark.parametrize("damaged", ["abc", 7, ["x"], None])
+def test_restore_state_that_is_not_an_object_restores_nothing(damaged):
+    tracker = make_tracker()
+    tracker.restore_state(damaged)
+    assert tracker.month_peak_kw == 0.0
+    assert tracker.monthly_peaks_12 == []

@@ -548,3 +548,78 @@ async def test_billing_reset_closes_a_daily_window_avg_day_into_the_old_month(ha
     assert peak.previous_month_peak_kw == 3.0
     assert peak.month_peak_kw == 0.0
     assert peak.day_count == 0
+
+
+@pytest.mark.parametrize(
+    "damaged", ["not-a-time", "2026-13-45T00:00:00+11:00", "2026-11-01T00:00:30", 20261101, ["x"]]
+)
+async def test_restore_damaged_last_reset_counts_as_not_saved(hass, damaged):
+    """#46: an unreadable manager last_reset is dropped and the trackers still restore."""
+    now = datetime(2026, 11, 10, 18, 0, tzinfo=ZoneInfo("Australia/Sydney"))
+    manager, _, _ = await _setup(hass, N72, now)
+    summer = N72["demand_charges"][0]
+    state = {"month_peak_kw": 6.2}
+    entry = {"period": summer["period"], "months": summer["months"], "state": state}
+
+    manager.restore_state({"version": 2, "last_reset": damaged, "trackers": [entry]})
+
+    assert manager.last_reset is None
+    assert _tracker(manager, summer).month_peak_kw == 6.2
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        "abc",
+        None,
+        {"months": None, "state": {"month_peak_kw": 9.9}},
+        {"period": 7, "months": None, "state": {"month_peak_kw": 9.9}},
+        {"period": "peak", "months": "abc", "state": {"month_peak_kw": 9.9}},
+        {"period": "peak", "months": [[1], [2]], "state": {"month_peak_kw": 9.9}},
+        {"period": "peak", "months": ["x"], "state": {"month_peak_kw": 9.9}},
+    ],
+)
+async def test_restore_v2_skips_a_damaged_tracker_entry(hass, damaged):
+    """#46: an entry whose key cannot be read is skipped; the others restore."""
+    now = datetime(2026, 11, 10, 18, 0, tzinfo=ZoneInfo("Australia/Sydney"))
+    manager, _, _ = await _setup(hass, N72, now)
+    summer = N72["demand_charges"][0]
+    good = {"period": summer["period"], "months": summer["months"], "state": {"month_peak_kw": 6.2}}
+
+    manager.restore_state({"version": 2, "last_reset": None, "trackers": [damaged, good]})
+
+    assert _tracker(manager, summer).month_peak_kw == 6.2
+    assert len(manager.trackers) == len(N72["demand_charges"])
+
+
+@pytest.mark.parametrize("damaged", ["abc", 7, {"a": 1}, None])
+async def test_restore_v2_trackers_that_are_not_a_list_restore_none(hass, damaged):
+    now = datetime(2026, 11, 10, 18, 0, tzinfo=ZoneInfo("Australia/Sydney"))
+    manager, _, _ = await _setup(hass, N72, now)
+
+    manager.restore_state(
+        {"version": 2, "last_reset": "2026-11-01T00:00:30+11:00", "trackers": damaged}
+    )
+
+    assert manager.last_reset == datetime.fromisoformat("2026-11-01T00:00:30+11:00")
+    assert all(t.month_peak_kw == 0.0 for t in manager.trackers.values())
+
+
+@pytest.mark.parametrize("damaged", ["abc", 7, ["x"]])
+async def test_restore_v2_dropped_key_with_damaged_state_or_charge(hass, damaged):
+    """#46: a key the tariff no longer lists restores with what can be read."""
+    now = datetime(2026, 11, 10, 18, 0, tzinfo=ZoneInfo("Australia/Sydney"))
+    manager, _, _ = await _setup(hass, N72, now)
+    entries = [
+        {"period": "off_peak", "months": None, "charge": damaged, "state": {"rate": 9.9}},
+        {"period": "shoulder", "months": None, "charge": {"period": "shoulder"}, "state": damaged},
+    ]
+
+    manager.restore_state({"version": 2, "last_reset": None, "trackers": entries})
+
+    assert manager.trackers[("off_peak", None)].charge == {
+        "period": "off_peak",
+        "months": None,
+        "rate": 9.9,
+    }
+    assert manager.trackers[("shoulder", None)].month_peak_kw == 0.0

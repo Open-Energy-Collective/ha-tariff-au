@@ -55,6 +55,24 @@ EXPORT_ALLOWANCE_FIELDS = (
 )
 
 
+def _is_rate(value: object) -> bool:
+    """A finite number that is not a bool."""
+    return (
+        not isinstance(value, bool) and isinstance(value, int | float) and math.isfinite(value)
+    )
+
+
+def export_sides(detail: dict | None) -> list[Literal["credit", "charge"]]:
+    """The export sides the tariff detail prices: those with a rate in any `export` entry."""
+    export = detail.get("export") if isinstance(detail, dict) else None
+    entries = [e for e in export if isinstance(e, dict)] if isinstance(export, list) else []
+    return [
+        kind
+        for kind in ("credit", "charge")
+        if any(_is_rate(entry.get(f"{kind}_rate")) for entry in entries)
+    ]
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -72,10 +90,10 @@ async def async_setup_entry(
     if coordinator.tariff_detail and coordinator.tariff_detail.get("demand_charges"):
         entities.append(OecDemandRateSensor(coordinator, entry))
         entities.append(OecDemandWindowStatusSensor(coordinator, entry, cache))
-    export = coordinator.tariff_detail.get("export") if coordinator.tariff_detail else None
-    if isinstance(export, list) and export:
-        entities.append(OecExportRateSensor(coordinator, entry, "credit"))
-        entities.append(OecExportRateSensor(coordinator, entry, "charge"))
+    entities.extend(
+        OecExportRateSensor(coordinator, entry, kind)
+        for kind in export_sides(coordinator.tariff_detail)
+    )
     async_add_entities(entities)
 
     # Demand tracking sensors, when a power entity is configured
@@ -208,9 +226,7 @@ class OecExportRateSensor(OecBaseSensor):
         value = export.get(f"{self._kind}_rate")
         if value is None:
             return 0.0
-        if isinstance(value, bool) or not isinstance(value, int | float):
-            return None
-        return float(value) if math.isfinite(value) else None
+        return float(value) if _is_rate(value) else None
 
     @property
     def extra_state_attributes(self) -> dict:

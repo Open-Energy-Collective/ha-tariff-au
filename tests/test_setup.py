@@ -288,6 +288,32 @@ async def test_saved_detail_without_export_terms_creates_no_export_sensors(
     await _unload(hass, entry)
 
 
+@pytest.mark.parametrize(
+    ("terms", "created"),
+    [
+        # SA Power Networks RSR: a charge at any time, no credit.
+        ([{"credit_rate": None, "charge_rate": 0.0075}], {"export_charge"}),
+        ([{"credit_rate": 0.1, "charge_rate": None}], {"export_credit"}),
+        ([{"credit_rate": 0.1}, {"charge_rate": 0.01}], {"export_credit", "export_charge"}),
+        ([{"credit_rate": None, "charge_rate": None}, "abc"], set()),
+        ([{"credit_rate": "abc", "charge_rate": True}], set()),
+    ],
+)
+async def test_an_export_sensor_exists_only_for_a_side_the_tariff_prices(
+    hass, hass_storage, aioclient_mock, freezer, terms, created
+):
+    """#48: a tariff with an export charge and no credit has no Export Credit."""
+    _filled_store(hass_storage, detail={**DETAIL, "export": terms})
+    _all_fail(aioclient_mock)
+    entry = await _entry(hass, freezer)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert {key for key, entity_id in _ids(hass, EXPORT_KEYS).items() if entity_id} == created
+    await _unload(hass, entry)
+
+
 async def test_export_sensors_follow_the_rate_answer(
     hass, hass_storage, aioclient_mock, freezer
 ):

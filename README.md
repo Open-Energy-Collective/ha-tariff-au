@@ -67,7 +67,7 @@ Entity IDs follow the pattern `sensor.tariff_{dnsp}_{tariff}_{name}`. For exampl
 
 ### Export Sensors (two-way tariffs)
 
-Created when the tariff lists export terms, such as Energex 96200 or Ausgrid EA029.
+Created when the tariff prices exports, such as Energex 96200 or Ausgrid EA029. A tariff with an export charge and no credit, such as SA Power Networks RSR, has Export Charge only.
 
 | Entity | Unit | Description |
 |--------|------|-------------|

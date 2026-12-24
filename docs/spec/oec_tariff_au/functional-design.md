@@ -245,8 +245,10 @@ tariff-service outage too.
 that gains demand charges or export terms creates their entities at the next reload. Any options change
 (power entity or billing day) writes the entry data and reloads the entry.
 
-3.20 **Export sensors** (Export Credit, Export Charge) exist when the detail at setup lists
-at least one `export` entry. Their availability is that of the tariff sensors (rule 3.16).
+3.20 **Export sensors.** Export Credit exists when any `export` entry of the detail at setup
+has a `credit_rate` that is a finite number, and Export Charge when any has such a
+`charge_rate`. A tariff with a charge and no credit (SA Power Networks RSR) has Export Charge
+only. Their availability is that of the tariff sensors (rule 3.16).
 Both are in `$/kWh` and positive: Export Credit is paid to the household per exported kWh,
 Export Charge is paid by it.
 
@@ -345,4 +347,5 @@ enforces it.
   `daily_window_avg`. A tariff without `tariff_class` is shown without a class; a charge
   without `billed_months` bills in its `months`. From 1.6.0, also optional: `export` on the
   tariff detail and on `/calculate/current-rate`. A tariff without them has no export
-  sensors.
+  sensors. Export terms with no window (`charge_window_start` null) apply all day, so the
+  rate is in force at every instant.

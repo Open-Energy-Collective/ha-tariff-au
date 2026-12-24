@@ -253,6 +253,62 @@ async def test_saved_detail_without_demand_charges_creates_no_demand_entities(
     await _unload(hass, entry)
 
 
+EXPORT_KEYS = ["export_credit", "export_charge"]
+EXPORT_TERMS = [{"credit_rate": 0.12195, "charge_rate": 0.0221, "days": "all"}]
+
+
+async def test_saved_detail_with_export_terms_creates_the_export_sensors(
+    hass, hass_storage, aioclient_mock, freezer
+):
+    """#48: both exist for a tariff whose detail lists export terms."""
+    _filled_store(hass_storage, detail={**DETAIL, "export": EXPORT_TERMS})
+    _all_fail(aioclient_mock)
+    entry = await _entry(hass, freezer)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert all(_ids(hass, EXPORT_KEYS).values())
+    await _unload(hass, entry)
+
+
+@pytest.mark.parametrize("export", [None, [], "missing"])
+async def test_saved_detail_without_export_terms_creates_no_export_sensors(
+    hass, hass_storage, aioclient_mock, freezer, export
+):
+    detail = {**DETAIL} if export == "missing" else {**DETAIL, "export": export}
+    _filled_store(hass_storage, detail=detail)
+    _all_fail(aioclient_mock)
+    entry = await _entry(hass, freezer)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert _ids(hass, EXPORT_KEYS) == dict.fromkeys(EXPORT_KEYS)
+    await _unload(hass, entry)
+
+
+async def test_export_sensors_follow_the_rate_answer(
+    hass, hass_storage, aioclient_mock, freezer
+):
+    """#48: the states come from current-rate's `export` once tariff-service answers."""
+    detail = {**DETAIL, "export": EXPORT_TERMS}
+    export = {"credit_rate": 0.12195, "charge_rate": None}
+    aioclient_mock.get(RATE_URL, json={**RATE, "export": export})
+    aioclient_mock.get(DNSPS_URL, json=DNSPS)
+    aioclient_mock.get(DETAIL_URL, json=detail)
+    aioclient_mock.get(WINDOWS_URL, json=JANUARY["body"])
+    _filled_store(hass_storage, detail=detail)
+    entry = await _entry(hass, freezer)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert float(_state(hass, "export_credit")) == 0.12195
+    assert float(_state(hass, "export_charge")) == 0.0
+    await _unload(hass, entry)
+
+
 async def test_unknown_saved_zone_takes_the_saved_path(
     hass, hass_storage, aioclient_mock, freezer
 ):

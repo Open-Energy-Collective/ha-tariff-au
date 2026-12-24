@@ -4,7 +4,7 @@ Intended design, for human readers. The specs cited below govern.
 
 Drawn from: [functional design §1](../../spec/oec_tariff_au/functional-design.md#1-overview), [§2](../../spec/oec_tariff_au/functional-design.md#2-data-model), [§3](../../spec/oec_tariff_au/functional-design.md#3-business-rules), [§4](../../spec/oec_tariff_au/functional-design.md#4-api-specification)
 
-Checked against `feat/1.5.0` `54d45f6` on 2026-12-23.
+Checked against `dev/1.6.0` `b2c1fcd` on 2026-12-24.
 
 ## 1. The integration reads tariff-service and one power entity, and serves sensors
 

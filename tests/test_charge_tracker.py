@@ -465,3 +465,20 @@ def test_method_that_is_not_text_is_warned_not_raised(caplog):
     tracker.flush()
     assert len(_method_warnings(caplog)) == 1
     assert tracker.month_peak_kw == 4.0
+
+
+def test_unknown_method_seen_before_is_not_warned_again(caplog):
+    """Rule 3.12: one warning per tracker per unknown method, also for A, B, A."""
+    caplog.set_level(logging.WARNING)
+    tracker = make_tracker("30min_max")
+    for method in ("weekly_median", "yearly_mode", "weekly_median", ["x"], ["x"]):
+        tracker.update_charge({"measurement_method": method})
+    assert len(_method_warnings(caplog)) == 3
+
+
+def test_method_turning_null_after_an_unknown_one_is_not_warned(caplog):
+    caplog.set_level(logging.WARNING)
+    tracker = make_tracker("weekly_median")
+    tracker.update_charge({"measurement_method": None})
+    tracker.update_charge({})
+    assert len(_method_warnings(caplog)) == 1

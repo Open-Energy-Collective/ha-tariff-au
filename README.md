@@ -74,7 +74,7 @@ Created when the tariff prices exports, such as Energex 96200 or Ausgrid EA029. 
 | `sensor.tariff_energex_96200_export_credit` | $/kWh | Credit paid per kWh exported now, `0.0` outside the credit window |
 | `sensor.tariff_energex_96200_export_charge` | $/kWh | Charge per kWh exported now, `0.0` outside the charge window |
 
-Both follow the 5-minute rate update, so a price changes at the first update after its window opens or closes. Each carries a `terms` attribute with the window's `rate`, `start`, `end`, `months`, `days` and `public_holidays`. On a tariff with a free export allowance, Export Charge states the rate above the allowance, and its `terms` add `free_threshold_kwh`, `free_threshold_period` and `free_threshold_rollover`. The integration does not yet count your exports against the allowance.
+Both follow the 5-minute rate update, so a price changes at the first update after its window opens or closes. Each carries a `terms` attribute with the window's `rate`, `start`, `end`, `months`, `days` and `public_holidays`. On a tariff with a free export allowance, Export Charge states the rate above the allowance. Its `terms` also carry `free_threshold_kwh`, `free_threshold_period` and `free_threshold_rollover`, null on a tariff with no free allowance. The integration does not yet count your exports against the allowance.
 
 ### Period names
 

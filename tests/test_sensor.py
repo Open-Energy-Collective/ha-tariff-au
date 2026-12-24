@@ -478,6 +478,7 @@ def test_export_sensor_keeps_long_term_statistics(hass, caplog, index, name):
     sensor = _export_sensors({"rate": 0.3, "export": _export_now(0.1, 0.02)})[index]
     assert sensor.name == name
     assert sensor.native_unit_of_measurement == "$/kWh"
+    assert sensor.suggested_display_precision == 5
     assert sensor.state_class == SensorStateClass.MEASUREMENT
     assert sensor.device_class is None
     assert sensor.unique_id == f"test_entry_export_{name.split()[1].lower()}"

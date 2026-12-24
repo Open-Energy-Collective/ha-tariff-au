@@ -50,7 +50,7 @@ class ChargeTracker:
         self.day_start: datetime | None = None
         self.day_sum: float = 0.0
         self.day_count: int = 0
-        self._warned_method: object = None
+        self._warned_methods: set[str] = set()
         self._warn_unknown_method()
 
     def update_charge(self, charge: dict) -> None:
@@ -61,11 +61,11 @@ class ChargeTracker:
     def _warn_unknown_method(self) -> None:
         """Warn once per unknown method; it is measured as 30min_avg."""
         method = self.charge.get("measurement_method")
-        if method is None or method == self._warned_method:
+        if method is None or repr(method) in self._warned_methods:
             return
         if isinstance(method, str) and method in KNOWN_METHODS:
             return
-        self._warned_method = method
+        self._warned_methods.add(repr(method))
         _LOGGER.warning(
             "Demand charge %s has unknown measurement method %r; measuring it as 30min_avg",
             self.key,

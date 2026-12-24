@@ -2,6 +2,15 @@
 
 Versions follow SemVer. Entries start at 1.2.2; earlier releases are on the GitHub Releases page.
 
+## [1.6.0] - 2026-12-24
+
+### Added
+- Export Credit and Export Charge sensors for tariffs that price exports: the two-way tariffs AusNet RCER11, Ausgrid EA029, CitiPower CRCER, Energex 96200, Jemena A10E, Powercor PRCER and United Energy URCER, and SA Power Networks RSR, RTOU, RESELE, BSR, SBTOU, SBELE and MBTOUD. Each shows the export price in force now in $/kWh, `0.0` outside its window, and follows the 5-minute rate update. A tariff with an export charge and no credit has Export Charge only. A `terms` attribute lists the window times, season months and days. On a tariff with a free export allowance, Export Charge shows the rate above the allowance and its `terms` list the allowance; the integration does not yet count exports against it. The sensors appear after the update for an entry on one of these tariffs. Needs tariff-service 0.12.0.
+
+### Fixed
+- Damaged saved demand data no longer stops demand measurement after a restart. A saved time, peak or charge that cannot be read is dropped and the rest is restored. Before, Month Peak Demand failed to load and nothing was measured until the saved data was cleared.
+- A demand charge whose measurement method this version does not know is logged as a warning, once, naming the method and the charge. It is still measured as a 30-minute average, as before, but no longer silently.
+
 ## [1.5.0] - 2026-12-23
 
 ### Fixed
